@@ -4,6 +4,7 @@ const session = require("express-session");
 const helmet = require("helmet");
 const config = require("./config/env");
 const { csrfProtection } = require("./middlewares/csrf");
+const { createSessionStore, SESSION_TTL_MS } = require("./services/sessionStore");
 const authRoutes = require("./routes/authRoutes");
 const inventoryRoutes = require("./routes/inventoryRoutes");
 const ticketRoutes = require("./routes/ticketRoutes");
@@ -11,7 +12,10 @@ const portalRoutes = require("./routes/portalRoutes");
 const internalRoutes = require("./routes/internalRoutes");
 const customerRoutes = require("./routes/customerRoutes");
 
-function createApp() {
+function createApp(sessionStore) {
+  if (config.isProduction && !sessionStore?.store) {
+    throw new Error("Database session produksi wajib dikonfigurasi.");
+  }
   const app = express();
   const frontendDist = path.resolve(__dirname, "../../frontend/dist");
   app.disable("x-powered-by");
@@ -42,8 +46,9 @@ function createApp() {
       httpOnly: true,
       sameSite: "strict",
       secure: config.isProduction,
-      maxAge: 8 * 60 * 60 * 1000
-    }
+      maxAge: SESSION_TTL_MS
+    },
+    ...(sessionStore?.store ? { store: sessionStore.store } : {})
   }));
   app.use(csrfProtection);
   app.use("/api/auth", authRoutes);
@@ -69,16 +74,32 @@ function createApp() {
   return app;
 }
 
-function startServer() {
-  const app = createApp();
-  return app.listen(config.port, () => {
+async function startServer() {
+  let sessionStore;
+  try {
+    sessionStore = await createSessionStore(config);
+  } catch (error) {
+    console.error("Server tidak dapat dimulai:", error.message);
+    return null;
+  }
+  const app = createApp(sessionStore);
+  const server = app.listen(config.port, () => {
     console.log(`WPT Data Center API berjalan di http://localhost:${config.port}`);
     if (!config.isProduction && process.env.NODE_ENV !== "test") {
       console.log("Akun demo (kata sandi semua: WptDemo2026!): admin@wpt.local, klien@wpt.local");
     }
   });
+  server.closeSessionStore = async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await sessionStore.close();
+  };
+  return server;
 }
 
-if (require.main === module) startServer();
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error("Server tidak dapat dimulai:", error.message);
+  });
+}
 
 module.exports = { createApp, startServer };

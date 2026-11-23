@@ -35,5 +35,13 @@ module.exports = {
     oauthTokenUrl: process.env.SMTP_OAUTH_TOKEN_URL || "https://login.microsoftonline.com/common/oauth2/v2.0/token"
   },
   adminEmail: process.env.ADMIN_EMAIL,
-  adminPassword: process.env.ADMIN_PASSWORD
+  adminPassword: process.env.ADMIN_PASSWORD,
+  sessionDb: {
+    host: process.env.SESSION_DB_HOST,
+    port: Number(process.env.SESSION_DB_PORT) || 3306,
+    database: process.env.SESSION_DB_NAME,
+    user: process.env.SESSION_DB_USER,
+    password: process.env.SESSION_DB_PASSWORD,
+    ssl: process.env.SESSION_DB_SSL === "true"
+  }
 };
