@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import wptLogo from "../../assets/wpt-logo.png";
+
+const iconPaths = {
+  grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></>,
+  server: <><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01M11 8h6m-6 9h6" /></>,
+  rack: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 7h8M8 12h8M8 17h8" /></>,
+  ticket: <><path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6V5Z" /><path d="M13 8v2m0 4v2" /></>,
+  invoice: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
+  activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
+  users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
+  download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3" /></>,
+  logout: <><path d="M10 17l5-5-5-5m5 5H3" /><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></>,
+  approval: <><path d="m9 12 2 2 4-4" /><circle cx="12" cy="12" r="9" /></>,
+  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+  close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" /></>,
+  arrow: <><path d="M7 17 17 7M7 7h10v10" /></>
+};
+
+export function Icon({ name, size = 18 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{iconPaths[name] || iconPaths.grid}</svg>;
+}
+
+export function LoadingScreen({ label = "Memeriksa sesi..." }) {
+  return <div className="loading-screen" role="status" aria-live="polite">
+    <div className="loading-screen-card">
+      <img src={wptLogo} alt="WPT Tech" />
+      <span className="loading-orbit" aria-hidden="true"><i /><i /><i /></span>
+      <strong>{label}</strong>
+      <span className="loading-progress" aria-hidden="true"><i /></span>
+      <small>DATA CENTER PORTAL</small>
+    </div>
+  </div>;
+}
+
+export function Skeleton({ className = "" }) {
+  return <span aria-hidden="true" className={`skeleton ${className}`} />;
+}
+
+export function DashboardSkeleton() {
+  return <div className="dashboard-skeleton" aria-label="Memuat ringkasan operasional">
+    <div className="skeleton-heading"><Skeleton className="skeleton-eyebrow" /><Skeleton className="skeleton-title" /><Skeleton className="skeleton-copy" /></div>
+    <div className="stats-grid">{[1, 2, 3, 4].map((key) => <article className="stat-card skeleton-card" key={key}><Skeleton className="skeleton-icon" /><div className="skeleton-stat-copy"><Skeleton /><Skeleton /><Skeleton /></div></article>)}</div>
+    <div className="dashboard-columns"><section className="panel skeleton-panel"><Skeleton className="skeleton-panel-title" />{[1, 2, 3, 4].map((key) => <Skeleton className="skeleton-row" key={key} />)}</section><section className="panel skeleton-panel"><Skeleton className="skeleton-panel-title" />{[1, 2, 3].map((key) => <Skeleton className="skeleton-row" key={key} />)}</section></div>
+  </div>;
+}
+
+export function CardGridSkeleton({ count = 4 }) {
+  return <div className="cabinet-grid" aria-label="Memuat data kabinet">{Array.from({ length: count }, (_, index) => <article className="cabinet-card skeleton-card" key={index}><div className="skeleton-card-header"><Skeleton className="skeleton-icon" /><Skeleton className="skeleton-pill" /></div><Skeleton className="skeleton-title" /><Skeleton className="skeleton-copy" /><Skeleton className="skeleton-meter" /><Skeleton className="skeleton-row" /><Skeleton className="skeleton-row" /></article>)}</div>;
+}
+
+export function ServerGridSkeleton({ count = 2 }) {
+  return <div className="server-grid" aria-label="Memuat server">{Array.from({ length: count }, (_, index) => <article className="server-detail-card skeleton-card" key={index}><div className="skeleton-card-header"><Skeleton className="skeleton-icon" /><Skeleton className="skeleton-pill" /></div><Skeleton className="skeleton-title" /><Skeleton className="skeleton-copy" /><Skeleton className="skeleton-row" /><Skeleton className="skeleton-row" /><Skeleton className="skeleton-row" /></article>)}</div>;
+}
+
+export function TableSkeleton({ rows = 5, columns = 5 }) {
+  return <div className="skeleton-table" aria-label="Memuat data">
+    <div className="skeleton-table-row skeleton-table-head">{Array.from({ length: columns }, (_, index) => <Skeleton key={index} />)}</div>
+    {Array.from({ length: rows }, (_, row) => <div className="skeleton-table-row" key={row}>{Array.from({ length: columns }, (_, column) => <Skeleton key={column} />)}</div>)}
+  </div>;
+}
+
+export function SettingsSkeleton() {
+  return <div className="settings-skeleton" aria-label="Memeriksa konfigurasi">
+    <div className="settings-hero skeleton-card"><div className="settings-hero-copy"><Skeleton className="skeleton-eyebrow" /><Skeleton className="skeleton-title" /><Skeleton className="skeleton-copy" /></div><Skeleton className="skeleton-pill" /></div>
+    <div className="settings-grid">{[1, 2].map((key) => <section className="panel skeleton-panel" key={key}><Skeleton className="skeleton-panel-title" />{[1, 2, 3, 4].map((row) => <Skeleton className="skeleton-row" key={row} />)}</section>)}</div>
+  </div>;
+}
+
+export function Button({ children, variant = "primary", icon, className = "", ...props }) {
+  return <button className={`button button-${variant} ${className}`} {...props}>{icon && <Icon name={icon} size={16} />}{children}</button>;
+}
+
+export function PageHeading({ eyebrow, title, description, action }) {
+  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
+}
+
+export function StatCard({ label, value, note, icon, tone = "blue" }) {
+  return <article className="stat-card"><span className={`stat-icon tone-${tone}`}><Icon name={icon} size={19} /></span><div className="stat-copy"><strong>{value}</strong><span>{label}</span><small>{note}</small></div></article>;
+}
+
+export function StatusBadge({ value }) {
+  const tone = ["Aktif", "Selesai", "Disetujui", "Lunas", "Terbit"].includes(value)
+    ? "green"
+    : ["Dalam proses", "Diproses"].includes(value)
+      ? "blue"
+      : ["Ditolak", "Terlambat"].includes(value)
+        ? "red"
+        : "amber";
+  return <span className={`status-badge badge-${tone}`}><i />{value}</span>;
+}
+
+export function DataTable({ columns, rows, empty = "Belum ada data." }) {
+  if (!rows.length) return <div className="empty-state"><span className="empty-icon"><Icon name="grid" size={21} /></span><strong>{empty}</strong></div>;
+  return <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{columns.map((column) => <td key={column.key}>{column.render ? column.render(row) : row[column.key]}</td>)}</tr>)}</tbody></table></div>;
+}
+
+export function SearchBox({ value, onChange, placeholder = "Cari..." }) {
+  return <label className="search-box"><Icon name="search" size={16} /><input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label>;
+}
+
+export function Modal({ title, onClose, children }) {
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+    function closeOnEscape(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header><div><span className="eyebrow">WPT DATA CENTER</span><h2 id="modal-title">{title}</h2></div><button ref={closeButtonRef} className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" /></button></header>
+        {children}
+      </section>
+    </div>,
+    document.body
+  );
+}
+
+export function FormModal({ title, fields, submitLabel = "Simpan", onClose, onSubmit }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      await onSubmit(values);
+      onClose();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal title={title} onClose={onClose}><form className="modal-form" onSubmit={submit}>{fields.map((field) => <label key={field.name}>{field.label}{field.type === "select" ? <select name={field.name} defaultValue={field.value} required={field.required !== false}>{field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : field.type === "textarea" ? <textarea name={field.name} placeholder={field.placeholder} rows={3} required={field.required !== false} /> : <input name={field.name} type={field.type || "text"} placeholder={field.placeholder} min={field.min} max={field.max} minLength={field.minLength} step={field.step} defaultValue={field.value} required={field.required !== false} />}</label>)}{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-actions"><Button type="button" variant="secondary" onClick={onClose}>Batal</Button><Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : submitLabel}</Button></div></form></Modal>;
+}
+
+export function InlineNotice({ children, tone = "info" }) {
+  return <div className={`notice notice-${tone}`}>{children}</div>;
+}
+
+export function useToast() {
+  const [message, setMessage] = useState("");
+  function show(nextMessage) {
+    setMessage(nextMessage);
+    window.setTimeout(() => setMessage(""), 4500);
+  }
+  return { message, show, Toast: () => message ? <div className="toast" role="status">{message}</div> : null };
+}
