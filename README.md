@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # WPT Data Center Portal
 
 Portal Data Center PT Widjaja Piranti Teknologi dengan dua area terpisah: **Portal Internal** untuk staf WPT dan **Portal Customer** untuk pelanggan colocation.
@@ -98,3 +99,6 @@ Untuk produksi, siapkan `SESSION_SECRET` acak minimal 32 karakter; pada data bar
 - Customer staff: `GET|POST /api/customer/staff`, `PATCH /api/customer/staff/:id`
 - Kedatangan: `GET|POST /api/customer/arrivals`, `GET /api/internal/arrivals`, `PATCH /api/internal/arrivals/:id`
 - Invoice PDF: `/api/internal/invoices/:id/pdf` dan `/api/customer/invoices/:id/pdf`
+=======
+# Portal-Data-Center-WPT
+>>>>>>> origin/main
