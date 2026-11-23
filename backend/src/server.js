@@ -97,7 +97,21 @@ async function startServer() {
 }
 
 if (require.main === module) {
-  startServer().catch((error) => {
+  startServer().then((server) => {
+    if (!server) return;
+    let shuttingDown = false;
+    async function shutdown() {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      await server.closeSessionStore();
+    }
+    process.once("SIGTERM", () => {
+      shutdown().catch(() => process.exit(1)).finally(() => process.exit(0));
+    });
+    process.once("SIGINT", () => {
+      shutdown().catch(() => process.exit(1)).finally(() => process.exit(0));
+    });
+  }).catch((error) => {
     console.error("Server tidak dapat dimulai:", error.message);
   });
 }

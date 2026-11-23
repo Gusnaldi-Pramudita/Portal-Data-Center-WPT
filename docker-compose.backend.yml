@@ -1,0 +1,34 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in the deployment environment}
+      SESSION_DB_HOST: wptech-mariadb
+      SESSION_DB_PORT: 3306
+      SESSION_DB_NAME: wptech_portal
+      SESSION_DB_USER: wptech_app
+      SESSION_DB_PASSWORD: ${SESSION_DB_PASSWORD:?Set SESSION_DB_PASSWORD in the deployment environment}
+      SESSION_DB_SSL: "false"
+      DATA_FILE: /app/data/portal.json
+      REPORTS_DIR: /app/data/reports
+      EMAIL_SETTINGS_FILE: /app/data/email-settings.json
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in the deployment environment}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in the deployment environment}
+    volumes:
+      - wptech_portal_data:/app/data
+    networks:
+      - wptech_db_network
+    expose:
+      - "3000"
+    restart: unless-stopped
+
+networks:
+  wptech_db_network:
+    external: true
+
+volumes:
+  wptech_portal_data:

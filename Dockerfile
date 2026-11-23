@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+
+FROM node:22.14.0-bookworm-slim AS build
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY backend/package.json backend/package.json
+COPY frontend/package.json frontend/package.json
+RUN npm ci
+
+COPY backend ./backend
+COPY frontend ./frontend
+RUN npm run build
+
+FROM node:22.14.0-bookworm-slim AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY backend/package.json backend/package.json
+COPY frontend/package.json frontend/package.json
+RUN npm ci --omit=dev --ignore-scripts --workspace backend --workspace frontend
+
+COPY --from=build /app/backend/src ./backend/src
+COPY --from=build /app/frontend/dist ./frontend/dist
+
+RUN mkdir -p /app/data/reports && chown -R node:node /app/data
+
+USER node
+EXPOSE 3000
+
+CMD ["node", "backend/src/server.js"]
