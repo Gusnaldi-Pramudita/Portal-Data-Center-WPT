@@ -18,8 +18,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY backend/package.json backend/package.json
-COPY frontend/package.json frontend/package.json
-RUN npm ci --omit=dev --ignore-scripts --workspace backend --workspace frontend
+RUN npm ci --omit=dev --ignore-scripts --workspace backend
 
 COPY --from=build /app/backend/src ./backend/src
 COPY --from=build /app/frontend/dist ./frontend/dist
@@ -28,5 +27,8 @@ RUN mkdir -p /app/data/reports && chown -R node:node /app/data
 
 USER node
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/auth/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 CMD ["node", "backend/src/server.js"]
