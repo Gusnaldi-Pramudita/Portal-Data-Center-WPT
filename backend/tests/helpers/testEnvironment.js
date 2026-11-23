@@ -19,7 +19,9 @@ async function createTestEnvironment() {
     SMTP_PASS: process.env.SMTP_PASS,
     SMTP_CLIENT_ID: process.env.SMTP_CLIENT_ID,
     SMTP_CLIENT_SECRET: process.env.SMTP_CLIENT_SECRET,
-    SMTP_REFRESH_TOKEN: process.env.SMTP_REFRESH_TOKEN
+    SMTP_REFRESH_TOKEN: process.env.SMTP_REFRESH_TOKEN,
+    LOGIN_RATE_LIMIT_MAX: process.env.LOGIN_RATE_LIMIT_MAX,
+    LOGIN_RATE_LIMIT_WINDOW_MS: process.env.LOGIN_RATE_LIMIT_WINDOW_MS
   };
 
   process.env.NODE_ENV = "test";
@@ -33,6 +35,11 @@ async function createTestEnvironment() {
   process.env.SMTP_CLIENT_ID = "";
   process.env.SMTP_CLIENT_SECRET = "";
   process.env.SMTP_REFRESH_TOKEN = "";
+  process.env.LOGIN_RATE_LIMIT_MAX = "3";
+  process.env.LOGIN_RATE_LIMIT_WINDOW_MS = "60000";
+
+  const { resetLoginRateLimiter } = require("../../src/middlewares/loginRateLimit");
+  resetLoginRateLimiter();
 
   const { createApp } = require("../../src/server");
   const server = createApp().listen(0);
@@ -70,4 +77,41 @@ function getSessionCookie(response) {
   return cookies.map((cookie) => cookie.split(";")[0]).join("; ");
 }
 
-module.exports = { createTestEnvironment, getSessionCookie, readJson };
+async function getCsrfToken(environment, cookie) {
+  const response = await environment.request("/api/auth/csrf", {
+    headers: cookie ? { cookie } : {}
+  });
+  assertSuccess(response);
+  const body = await readJson(response);
+  return { token: body.csrfToken, cookie: getSessionCookie(response) || cookie };
+}
+
+async function assertSuccess(response) {
+  if (response.status >= 400) {
+    const body = await readJson(response);
+    throw new Error(`Test request failed with ${response.status}: ${body.error || "unknown error"}`);
+  }
+}
+
+async function login(environment, email, password) {
+  const bootstrap = await getCsrfToken(environment);
+  const response = await environment.request("/api/auth/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-csrf-token": bootstrap.token,
+      cookie: bootstrap.cookie
+    },
+    body: JSON.stringify({ email, password })
+  });
+  const cookie = getSessionCookie(response) || bootstrap.cookie;
+  return { response, cookie };
+}
+
+module.exports = {
+  createTestEnvironment,
+  getCsrfToken,
+  getSessionCookie,
+  login,
+  readJson
+};

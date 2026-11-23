@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { data, verifyPassword, hashPassword, publicUser, addActivity, save, defaultClientPermissions, getCustomerOwner, isCustomerActive, now } = require("../models/store");
 const config = require("../config/env");
 const { sendCustomerEmail } = require("../services/emailService");
+const { rotateCsrfToken } = require("../middlewares/csrf");
 
 async function login(req, res) {
   const email = String(req.body.email || "").trim().toLowerCase();
@@ -23,6 +24,7 @@ async function login(req, res) {
     if (error) return res.status(500).json({ error: "Sesi tidak dapat dibuat. Silakan coba kembali." });
     req.session.user = publicUser(user);
     req.session.authVersion = user.authVersion || 0;
+    rotateCsrfToken(req);
     addActivity("Pengguna masuk", "Sesi portal dimulai", user.name);
     save();
     return res.json({ user: req.session.user });
@@ -35,6 +37,7 @@ function logout(req, res, next) {
     addActivity("Pengguna keluar", "Sesi portal diakhiri", actor);
     save();
   }
+  delete req.session.csrfToken;
   req.session.destroy((error) => {
     if (error) return next(error);
     res.clearCookie("wpt.sid");

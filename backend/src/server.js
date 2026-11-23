@@ -3,6 +3,7 @@ const express = require("express");
 const session = require("express-session");
 const helmet = require("helmet");
 const config = require("./config/env");
+const { csrfProtection } = require("./middlewares/csrf");
 const authRoutes = require("./routes/authRoutes");
 const inventoryRoutes = require("./routes/inventoryRoutes");
 const ticketRoutes = require("./routes/ticketRoutes");
@@ -44,6 +45,7 @@ function createApp() {
       maxAge: 8 * 60 * 60 * 1000
     }
   }));
+  app.use(csrfProtection);
   app.use("/api/auth", authRoutes);
   app.use("/api/internal", internalRoutes);
   app.use("/api/customer", customerRoutes);

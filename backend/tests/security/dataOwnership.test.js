@@ -1,19 +1,15 @@
 const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
-const { createTestEnvironment, getSessionCookie, readJson } = require("../helpers/testEnvironment");
+const { createTestEnvironment, login, readJson } = require("../helpers/testEnvironment");
 
 let environment;
 let customerCookie;
 
 before(async () => {
   environment = await createTestEnvironment();
-  const response = await environment.request("/api/auth/login", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: "klien@wpt.local", password: "WptDemo2026!" })
-  });
+  const { response, cookie } = await login(environment, "klien@wpt.local", "WptDemo2026!");
   assert.equal(response.status, 200);
-  customerCookie = getSessionCookie(response);
+  customerCookie = cookie;
 });
 
 after(async () => {
