@@ -1,0 +1,86 @@
+# WPTech Docker Staging Preparation
+
+This file documents preparation only. It does not deploy containers or create databases.
+
+## Prerequisites
+
+- Docker Engine and Docker Compose are available on the staging server.
+- The external network `wptech_db_network` exists.
+- MariaDB is reachable as `wptech-mariadb:3306` only through that network.
+- A dedicated staging database and staging database user already exist.
+- The existing `sessions` table is separate from the production `wptech_portal.sessions` table.
+- The staging database credentials are provided through Portainer secrets or environment variables.
+- No real customer data is copied into the staging volume.
+
+## Secrets
+
+Use `.env.staging.example` as a non-secret template. Never copy a real password or secret into Git.
+
+Before starting the stack:
+
+```powershell
+Copy-Item .env.staging.example .env.staging
+```
+
+Fill `.env.staging` on the deployment host only.
+
+## Build locally
+
+Docker must be available on the build host:
+
+```powershell
+docker build -t wptech-data-center-backend:staging .
+```
+
+The expected build context is the repository root.
+
+## Build and start on the staging server
+
+After explicit deployment approval:
+
+```powershell
+docker compose --env-file .env.staging -f docker-compose.staging.yml build
+docker compose --env-file .env.staging -f docker-compose.staging.yml up -d
+```
+
+The compose template does not publish a host port. Reverse-proxy routing and public exposure require a separate approved configuration.
+
+## Staging database setup
+
+The dedicated staging database, user, and `sessions` table are out of scope for automatic application startup. Create them manually only after approval.
+
+Required session table columns:
+
+- `session_id VARCHAR(128) PRIMARY KEY`
+- `expires INT UNSIGNED NOT NULL`
+- `data MEDIUMTEXT`
+
+Do not point `SESSION_DB_NAME` at `wptech_portal`.
+Do not use `wptech_app` if it is the production credential.
+Do not publish MariaDB port 3306.
+
+## Persistent staging data
+
+The template uses the named volume `wptech_staging_data` mounted at `/app/data`.
+
+The application can write:
+
+- `/app/data/portal.json`
+- `/app/data/reports/`
+- `/app/data/email-settings.json`
+
+Do not mount a production portal JSON file or production report directory into the staging container.
+
+For a new staging volume, let the application initialize synthetic demo data only in development/test; production with `NODE_ENV=production` requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+
+## Verification before enabling public access
+
+1. Confirm `wptech-backend-staging` is connected to `wptech_db_network`.
+2. Confirm DNS resolves `wptech-mariadb`.
+3. Confirm the container status and health check.
+4. Confirm login/logout with synthetic accounts.
+5. Confirm the staging session row appears and expires correctly.
+6. Confirm a restart preserves valid sessions.
+7. Confirm CSRF and authVersion behavior.
+8. Confirm no public host port is published.
+9. Confirm no production database or business volume is mounted.
