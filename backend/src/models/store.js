@@ -74,6 +74,29 @@ function createSeedData() {
   };
 }
 
+function createProductionBootstrapData() {
+  if (!config.adminEmail || !config.adminPassword || config.adminPassword.length < 8) {
+    throw new Error("Produksi memerlukan ADMIN_EMAIL dan ADMIN_PASSWORD (minimal 8 karakter) untuk admin pertama.");
+  }
+  return {
+    users: [{
+      id: crypto.randomUUID(),
+      name: "Administrator",
+      email: config.adminEmail.toLowerCase(),
+      role: "admin",
+      passwordHash: hashPassword(config.adminPassword)
+    }],
+    items: [],
+    cabinets: [],
+    tickets: [],
+    servers: [],
+    invoices: [],
+    approvals: [],
+    arrivals: [],
+    activity: []
+  };
+}
+
 function initialize() {
   fs.mkdirSync(path.dirname(config.dataFile), { recursive: true });
   if (fs.existsSync(config.dataFile)) {
@@ -209,26 +232,12 @@ function initialize() {
     return data;
   }
 
-  const data = createSeedData();
   if (config.isProduction) {
-    if (!config.adminEmail || !config.adminPassword || config.adminPassword.length < 8) {
-      throw new Error("Produksi memerlukan ADMIN_EMAIL dan ADMIN_PASSWORD (minimal 8 karakter) untuk admin pertama.");
-    }
-    data.users = [{
-      id: crypto.randomUUID(),
-      name: "Administrator",
-      email: config.adminEmail.toLowerCase(),
-      role: "admin",
-      passwordHash: hashPassword(config.adminPassword)
-    }];
-    data.items = [];
-    data.cabinets = [];
-    data.tickets = [];
-    data.servers = [];
-    data.invoices = [];
-    data.approvals = [];
-    data.activity = [];
+    const data = createProductionBootstrapData();
+    persist(data);
+    return data;
   }
+  const data = createSeedData();
   persist(data);
   return data;
 }
