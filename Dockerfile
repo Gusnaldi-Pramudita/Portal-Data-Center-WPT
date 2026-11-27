@@ -20,12 +20,14 @@ COPY package.json package-lock.json ./
 COPY backend/package.json backend/package.json
 RUN npm ci --omit=dev --ignore-scripts --workspace backend
 
-COPY --from=build /app/backend/src ./backend/src
-COPY --from=build /app/frontend/dist ./frontend/dist
+COPY --chown=node:node --from=build /app/backend/src ./backend/src
+COPY --chown=node:node --from=build /app/frontend/dist ./frontend/dist
+COPY --chown=node:node backend/scripts/docker-permission-smoke.js ./backend/scripts/docker-permission-smoke.js
 
 RUN mkdir -p /app/data/reports && chown -R node:node /app/data
 
 USER node
+RUN node backend/scripts/docker-permission-smoke.js
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
