@@ -17,6 +17,7 @@ services:
       SESSION_DB_USER: ${SESSION_DB_USER:?Set the dedicated staging database user}
       SESSION_DB_PASSWORD: ${SESSION_DB_PASSWORD:?Set the dedicated staging database password}
       SESSION_DB_SSL: "false"
+      SMTP_DISABLED: "true"
       DATA_FILE: /app/data/portal.json
       REPORTS_DIR: /app/data/reports
       EMAIL_SETTINGS_FILE: /app/data/email-settings.json

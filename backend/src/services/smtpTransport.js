@@ -4,7 +4,10 @@ const { getEmailConfig } = require("./emailSettingsStore");
 let transporter;
 
 function isConfigured() {
-  if (process.env.NODE_ENV === "test") return false;
+  if (process.env.NODE_ENV === "test" || process.env.SMTP_DISABLED === "true") {
+    resetTransporter();
+    return false;
+  }
   const { host, user, authType, pass, clientId, clientSecret, refreshToken } = getEmailConfig();
   return Boolean(host && user && (authType === "oauth2" ? clientId && clientSecret && refreshToken : pass));
 }
@@ -35,8 +38,9 @@ function getTransporter() {
 }
 
 function resetTransporter() {
-  transporter?.close();
+  const currentTransporter = transporter;
   transporter = null;
+  currentTransporter?.close();
 }
 
 module.exports = { getTransporter, isConfigured, resetTransporter };
