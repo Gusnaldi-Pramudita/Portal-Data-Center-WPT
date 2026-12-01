@@ -17,6 +17,7 @@ function createApp(sessionStore) {
     throw new Error("Database session produksi wajib dikonfigurasi.");
   }
   const app = express();
+  if (config.trustProxy !== false) app.set("trust proxy", config.trustProxy);
   const frontendDist = path.resolve(__dirname, "../../frontend/dist");
   app.disable("x-powered-by");
   app.use(helmet({

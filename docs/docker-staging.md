@@ -6,6 +6,8 @@ This file documents preparation only. It does not deploy containers or create da
 
 - Docker Engine and Docker Compose are available on the staging server.
 - The external network `wptech_db_network` exists.
+- The external network `wptech_proxy_network` exists and the existing Nginx Proxy Manager container is attached to it.
+- The staging backend's `TRUST_PROXY` value is set to the NPM container's stable IP address on `wptech_proxy_network` (prefer a single IP over a subnet).
 - MariaDB is reachable as `wptech-mariadb:3306` only through that network.
 - A dedicated staging database and staging database user already exist.
 - The existing `sessions` table is separate from the production `wptech_portal.sessions` table.
@@ -43,7 +45,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml build
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d
 ```
 
-The compose template does not publish a host port. Reverse-proxy routing and public exposure require a separate approved configuration.
+The compose template does not publish a host port. It only exposes the backend to its Docker networks. The NPM proxy host must target `wptech-backend-staging:3000` on `wptech_proxy_network`. NPM must overwrite `X-Forwarded-Proto` with its own `$scheme` value; confirm the generated proxy configuration uses `proxy_set_header X-Forwarded-Proto $scheme;` and has no custom client-controlled override. The application trusts forwarded protocol information only from the configured `TRUST_PROXY` address/CIDR.
 
 ## Staging database setup
 
@@ -75,7 +77,7 @@ For a new staging volume, let the application initialize synthetic demo data onl
 
 ## Verification before enabling public access
 
-1. Confirm `wptech-backend-staging` is connected to `wptech_db_network`.
+1. Confirm `wptech-backend-staging` is connected to both `wptech_db_network` and `wptech_proxy_network`, with no published host port.
 2. Confirm DNS resolves `wptech-mariadb`.
 3. Confirm the container status and health check.
 4. Confirm login/logout with synthetic accounts.

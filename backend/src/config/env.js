@@ -1,10 +1,12 @@
 const path = require("node:path");
+const net = require("node:net");
 require("dotenv").config({ path: path.resolve(__dirname, "../../../.env") });
 
 const root = path.resolve(__dirname, "../../..");
 const isProduction = process.env.NODE_ENV === "production";
 const sessionSecret = process.env.SESSION_SECRET || "wpt-local-development-session-secret";
 const smtpAuthType = process.env.SMTP_AUTH_TYPE || "oauth2";
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
 
 if (isProduction && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
   throw new Error("Produksi memerlukan SESSION_SECRET acak dengan panjang minimal 32 karakter.");
@@ -13,9 +15,31 @@ if (!["basic", "oauth2"].includes(smtpAuthType)) {
   throw new Error("SMTP_AUTH_TYPE harus bernilai basic atau oauth2.");
 }
 
+function parseTrustProxy(value) {
+  const configured = String(value || "").trim();
+  if (!configured || configured.toLowerCase() === "false") return false;
+  if (/^\d+$/.test(configured)) return Number(configured);
+  if (configured.toLowerCase() === "true" || configured === "*") {
+    throw new Error("TRUST_PROXY harus false, jumlah hop, atau alamat IP/CIDR proxy tepercaya.");
+  }
+  const entries = configured.split(",").map((entry) => entry.trim());
+  const namedRanges = ["loopback", "linklocal", "uniquelocal"];
+  for (const entry of entries) {
+    if (namedRanges.includes(entry.toLowerCase())) continue;
+    const [address, prefix, ...extra] = entry.split("/");
+    const version = net.isIP(address);
+    if (!version || extra.length || (prefix !== undefined &&
+      (!/^\d+$/.test(prefix) || Number(prefix) < 1 || Number(prefix) > (version === 4 ? 32 : 128)))) {
+      throw new Error("TRUST_PROXY harus false, jumlah hop, atau alamat IP/CIDR proxy tepercaya.");
+    }
+  }
+  return configured;
+}
+
 module.exports = {
   port: Number(process.env.PORT) || 3000,
   isProduction,
+  trustProxy,
   sessionSecret,
   dataFile: path.resolve(root, process.env.DATA_FILE || "./data/portal.json"),
   reportsDir: path.resolve(root, process.env.REPORTS_DIR || "./data/reports"),

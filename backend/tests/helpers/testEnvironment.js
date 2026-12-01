@@ -20,6 +20,8 @@ async function createTestEnvironment() {
     SMTP_CLIENT_ID: process.env.SMTP_CLIENT_ID,
     SMTP_CLIENT_SECRET: process.env.SMTP_CLIENT_SECRET,
     SMTP_REFRESH_TOKEN: process.env.SMTP_REFRESH_TOKEN,
+    SMTP_DISABLED: process.env.SMTP_DISABLED,
+    TRUST_PROXY: process.env.TRUST_PROXY,
     LOGIN_RATE_LIMIT_MAX: process.env.LOGIN_RATE_LIMIT_MAX,
     LOGIN_RATE_LIMIT_WINDOW_MS: process.env.LOGIN_RATE_LIMIT_WINDOW_MS
   };
@@ -35,6 +37,8 @@ async function createTestEnvironment() {
   process.env.SMTP_CLIENT_ID = "";
   process.env.SMTP_CLIENT_SECRET = "";
   process.env.SMTP_REFRESH_TOKEN = "";
+  process.env.SMTP_DISABLED = "true";
+  process.env.TRUST_PROXY = "";
   process.env.LOGIN_RATE_LIMIT_MAX = "3";
   process.env.LOGIN_RATE_LIMIT_WINDOW_MS = "60000";
 
