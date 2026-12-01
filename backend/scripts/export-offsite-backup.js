@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
@@ -26,7 +27,8 @@ function validateOffsiteConfig(env = process.env) {
     pathSegments.some((segment) => !segment || segment === "." || segment === "..")) {
     throw new Error("WPTECH_OFFSITE_REMOTE must be a configured remote and safe destination path.");
   }
-  return { recipient, remote: remote.replace(/\/+$/, "") };
+  const identityFile = env.WPTECH_AGE_IDENTITY_FILE ? path.resolve(env.WPTECH_AGE_IDENTITY_FILE) : undefined;
+  return { recipient, remote: remote.replace(/\/+$/, ""), identityFile };
 }
 
 function getOffsiteFiles(backup) {
@@ -58,23 +60,43 @@ function runCapture(command, args) {
   });
 }
 
-async function encryptFile(sourcePath, encryptedPath, recipient) {
+async function validateIdentityFile(identityFile) {
+  const noFollow = fs.constants.O_NOFOLLOW || 0;
+  const identity = await fsp.open(identityFile, fs.constants.O_RDONLY | noFollow);
+  try {
+    const stat = await identity.stat();
+    if (!stat.isFile() || stat.size === 0 || stat.size > 65536) {
+      throw new Error("Age identity must be a non-empty regular file no larger than 64 KiB.");
+    }
+    if (process.platform !== "win32") {
+      if ((stat.mode & 0o077) !== 0) throw new Error("Age identity permissions must be 0600 or more restrictive.");
+      if (process.platform === "linux" && (stat.uid !== 0 || stat.gid !== 0)) {
+        throw new Error("Age identity must be owned by root:root.");
+      }
+    }
+  } finally {
+    await identity.close();
+  }
+}
+
+async function encryptFile(sourcePath, encryptedPath, recipient, runCommand) {
   try {
     await fsp.lstat(encryptedPath);
     throw new Error("Encrypted backup output already exists; refusing to overwrite it.");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  await runCapture("age", ["--recipient", recipient, "--output", encryptedPath, sourcePath]);
+  await runCommand("age", ["--recipient", recipient, "--output", encryptedPath, sourcePath]);
   const stat = await fsp.lstat(encryptedPath);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) {
     throw new Error("age did not produce a valid encrypted file.");
   }
 }
 
-async function exportOffsiteBackup({ manifestPath, env = process.env } = {}) {
+async function exportOffsiteBackup({ manifestPath, env = process.env, runCommand = runCapture } = {}) {
   if (!manifestPath) throw new Error("A verified backup manifest is required.");
-  const { recipient, remote } = validateOffsiteConfig(env);
+  const { recipient, remote, identityFile } = validateOffsiteConfig(env);
+  if (identityFile) await validateIdentityFile(identityFile);
   const backup = await verifyBackupSet(manifestPath);
   await verifySafeTarArchive(backup.entries.find((entry) => entry.name.endsWith("-data.tar.gz")).path);
   const files = getOffsiteFiles(backup);
@@ -83,10 +105,11 @@ async function exportOffsiteBackup({ manifestPath, env = process.env } = {}) {
   const verificationDir = path.join(backup.directory, `.offsite-verify-${randomUUID()}`);
   let stage = "preflight";
   let verificationDirCreated = false;
+  let operationError;
 
   try {
     process.umask(0o077);
-    const directories = await runCapture("rclone", ["lsf", "--dirs-only", remote]);
+    const directories = await runCommand("rclone", ["lsf", "--dirs-only", remote]);
     if (directories.split(/\r?\n/).some((entry) => entry.replace(/\/$/, "") === backup.id)) {
       throw new Error("Offsite backup destination already exists; refusing to overwrite it.");
     }
@@ -97,27 +120,36 @@ async function exportOffsiteBackup({ manifestPath, env = process.env } = {}) {
     stage = "encryption";
     for (const entry of files) {
       const encryptedPath = `${entry.path}.age`;
-      await encryptFile(entry.path, encryptedPath, recipient);
+      await encryptFile(entry.path, encryptedPath, recipient, runCommand);
       encrypted.push({ name: path.basename(encryptedPath), path: encryptedPath });
     }
 
     stage = "upload_and_retrieval_verification";
     for (const entry of encrypted) {
       const remotePath = `${remoteRoot}/${entry.name}`;
-      await runCapture("rclone", ["copyto", "--immutable", entry.path, remotePath]);
+      await runCommand("rclone", ["copyto", "--immutable", entry.path, remotePath]);
       const downloadedPath = path.join(verificationDir, entry.name);
-      await runCapture("rclone", ["copyto", remotePath, downloadedPath]);
+      await runCommand("rclone", ["copyto", remotePath, downloadedPath]);
       if (await sha256File(entry.path) !== await sha256File(downloadedPath)) {
         throw new Error("Downloaded encrypted backup checksum does not match.");
       }
+      if (identityFile) {
+        const decryptedPath = path.join(verificationDir, `${entry.name}.decrypted`);
+        await runCommand("age", ["--decrypt", "--identity", identityFile, "--output", decryptedPath, downloadedPath]);
+        if (await sha256File(entry.path.replace(/\.age$/, "")) !== await sha256File(decryptedPath)) {
+          throw new Error("Decrypted offsite backup checksum does not match the local artifact.");
+        }
+      }
     }
-    log("info", "offsite_ciphertext_retrieval_verified", {
+    log("info", identityFile ? "offsite_retrieval_decryption_verified" : "offsite_ciphertext_retrieval_verified", {
       backupId: backup.id,
       encryptedFileCount: encrypted.length,
-      destination: remoteRoot
+      destination: remoteRoot,
+      decryptionVerified: Boolean(identityFile)
     });
     return { backupId: backup.id, destination: remoteRoot };
   } catch (error) {
+    operationError = error;
     log("error", "offsite_export_failed", { backupId: backup.id, stage, message: error.message });
     throw error;
   } finally {
@@ -125,7 +157,10 @@ async function exportOffsiteBackup({ manifestPath, env = process.env } = {}) {
       try {
         await fsp.rm(verificationDir, { recursive: true, force: true });
       } catch (error) {
-        log("warn", "offsite_verification_cleanup_failed", { backupId: backup.id, message: error.message });
+        log("error", "offsite_verification_cleanup_failed", { backupId: backup.id, message: error.message });
+        if (!operationError) {
+          throw new Error("Offsite verification completed, but its temporary directory could not be removed.");
+        }
       }
     }
   }
@@ -146,4 +181,9 @@ if (require.main === module) {
   });
 }
 
-module.exports = { exportOffsiteBackup, getOffsiteFiles, validateOffsiteConfig };
+module.exports = {
+  exportOffsiteBackup,
+  getOffsiteFiles,
+  validateIdentityFile,
+  validateOffsiteConfig
+};

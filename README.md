@@ -4,7 +4,7 @@ Portal Data Center PT Widjaja Piranti Teknologi dengan dua area terpisah: **Port
 
 ## Menjalankan secara lokal
 
-Prasyarat: Node.js 20 atau lebih baru.
+Prasyarat: Node.js 24 LTS atau lebih baru.
 
 ```powershell
 npm install

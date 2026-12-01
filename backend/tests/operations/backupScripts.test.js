@@ -14,12 +14,24 @@ const {
   verifySafeTarArchive
 } = require("../../scripts/backup-utils");
 const { restoreAppData } = require("../../scripts/restore-app-data");
+const { restoreSessionDatabaseSmoke } = require("../../scripts/restore-session-db-smoke");
+const { getBackupStatus } = require("../../scripts/backup-status");
+const {
+  acquireBackupLock,
+  assertFreeSpace,
+  ensurePrivateDirectory,
+  findCompleteBackups,
+  readConfig,
+  runToFile,
+  validateOptionFileContent
+} = require("../../scripts/backup-staging");
 const {
   getOffsiteFiles,
   validateOffsiteConfig
 } = require("../../scripts/export-offsite-backup");
 
 const temporaryDirectories = [];
+const hasTar = spawnSync("tar", ["--version"], { stdio: "ignore" }).status === 0;
 
 async function createTemporaryDirectory() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "wptech-backup-test-"));
@@ -74,6 +86,134 @@ test("retention keeps the configured daily and weekly snapshots including the ne
   assert.equal(new Set([...plan.keep, ...plan.remove]).size, backups.length);
 });
 
+test("retention candidates include only checksum-verified safe archive sets", { skip: !hasTar }, async () => {
+  const directory = await createTemporaryDirectory();
+  const source = path.join(directory, "source");
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, "portal.json"), JSON.stringify({
+    users: [], items: [], cabinets: [], tickets: [], activity: []
+  }));
+  const archive = path.join(directory, "valid.tar.gz");
+  execFileSync("tar", ["-czf", archive, "-C", source, "."]);
+  const backupDirectory = path.join(directory, "backups");
+  await fs.mkdir(backupDirectory);
+  const valid = await createBackupFixture(backupDirectory, {
+    id: createBackupId(new Date("2026-03-19T08:30:00.123Z")),
+    appArchive: await fs.readFile(archive)
+  });
+  const invalid = await createBackupFixture(backupDirectory, {
+    id: createBackupId(new Date("2026-03-20T08:30:00.123Z")),
+    appArchive: await fs.readFile(archive)
+  });
+  await fs.appendFile(invalid.sessionPath, "tampered");
+
+  const candidates = await findCompleteBackups(backupDirectory);
+  assert.deepEqual(candidates.map((backup) => backup.id), [valid.id]);
+});
+
+test("backup configuration rejects invalid free-space thresholds and safely parses option files", () => {
+  assert.throws(() => readConfig({
+    WPTECH_MYSQL_CNF: "C:\\secure\\backup.cnf",
+    WPTECH_MIN_FREE_BYTES: "-1"
+  }), /WPTECH_MIN_FREE_BYTES/);
+  assert.deepEqual(
+    validateOptionFileContent("[client]\nuser=backup_user\npassword=synthetic-secret\n"),
+    Buffer.from("[client]\nuser=backup_user\npassword=synthetic-secret\n")
+  );
+  assert.throws(() => validateOptionFileContent("[client]\n!include /tmp/extra.cnf\nuser=a\npassword=b\n"), /no include directives/);
+  assert.throws(() => validateOptionFileContent("[client]\nuser=a\n"), /user\/password settings/);
+  assert.throws(() => validateOptionFileContent("[client]\nuser=a\npassword=b\n[mariadb-dump]\n"), /exactly one \[client\] section/);
+  assert.throws(() => validateOptionFileContent("[client]\nuser=a\nuser=b\npassword=c\n"), /duplicate option/);
+});
+
+test("backup preflight rejects insufficient free space", () => {
+  assert.deepEqual(assertFreeSpace(4096, 1024, 1024), {
+    availableBytes: 4096,
+    requiredBytes: 2048
+  });
+  assert.throws(() => assertFreeSpace(1024, 1024, 1024), /Insufficient free space/);
+});
+
+test("backup directory validation rejects symlinks", { skip: process.platform === "win32" }, async () => {
+  const directory = await createTemporaryDirectory();
+  const actual = path.join(directory, "actual");
+  const linked = path.join(directory, "linked");
+  await fs.mkdir(actual);
+  await fs.symlink(actual, linked, "dir");
+  await assert.rejects(ensurePrivateDirectory(linked), /real directory/);
+});
+
+test("backup monitoring reports only the latest verified snapshot and its age", { skip: !hasTar }, async () => {
+  const directory = await createTemporaryDirectory();
+  const source = path.join(directory, "source");
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, "portal.json"), JSON.stringify({
+    users: [], items: [], cabinets: [], tickets: [], activity: []
+  }));
+  const archive = path.join(directory, "valid.tar.gz");
+  execFileSync("tar", ["-czf", archive, "-C", source, "."]);
+  const backupDirectory = path.join(directory, "backups");
+  await fs.mkdir(backupDirectory);
+  const fixture = await createBackupFixture(backupDirectory, { appArchive: await fs.readFile(archive) });
+  const status = await getBackupStatus({
+    directory: backupDirectory,
+    maxAgeSeconds: 3600,
+    minFreeBytes: 0,
+    now: new Date("2026-03-19T08:30:01.000Z").getTime()
+  });
+  assert.equal(status.status, "ok");
+  assert.equal(status.latestBackupId, fixture.id);
+  assert.equal(status.latestBackupVerified, true);
+  assert.equal(status.ageSeconds, 0);
+
+  await fs.appendFile(fixture.sessionPath, "tampered");
+  const failed = await getBackupStatus({
+    directory: backupDirectory,
+    maxAgeSeconds: 3600,
+    minFreeBytes: 0,
+    now: new Date("2026-03-19T08:30:01.000Z").getTime()
+  });
+  assert.equal(failed.status, "critical");
+  assert.equal(failed.newerUnverifiedCandidateCount, 1);
+  assert.equal(failed.latestBackupId, null);
+});
+
+test("isolated MariaDB restore stops at image preflight failure without starting a container", async () => {
+  const directory = await createTemporaryDirectory();
+  const fixture = await createBackupFixture(directory);
+  const calls = [];
+  await assert.rejects(
+    restoreSessionDatabaseSmoke({
+      manifestPath: fixture.manifestPath,
+      runCommand: async (command, args) => {
+        calls.push({ command, args });
+        throw new Error("synthetic image preflight failure");
+      }
+    }),
+    /synthetic image preflight failure/
+  );
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args.slice(0, 2), ["image", "inspect"]);
+});
+
+test("backup lock is exclusive and is released only by its owner", async () => {
+  const directory = await createTemporaryDirectory();
+  const release = await acquireBackupLock(directory);
+  await assert.rejects(acquireBackupLock(directory), /backup lock already exists/);
+  await release();
+  await assert.doesNotReject(acquireBackupLock(directory).then(async (releaseNext) => releaseNext()));
+});
+
+test("failed backup subprocess removes its incomplete output file", async () => {
+  const directory = await createTemporaryDirectory();
+  const output = path.join(directory, "failed-backup.partial");
+  await assert.rejects(
+    runToFile(process.execPath, ["-e", "process.stdout.write('partial'); process.exit(3)"], output),
+    /exited with code 3/
+  );
+  await assert.rejects(fs.access(output), { code: "ENOENT" });
+});
+
 test("backup manifest verifies both compressed artifacts and detects tampering", async () => {
   const directory = await createTemporaryDirectory();
   const fixture = await createBackupFixture(directory);
@@ -86,7 +226,6 @@ test("backup manifest verifies both compressed artifacts and detects tampering",
   await assert.rejects(verifyBackupSet(fixture.manifestPath), /checksum/);
 });
 
-const hasTar = spawnSync("tar", ["--version"], { stdio: "ignore" }).status === 0;
 test("application backup restores portal JSON into a new isolated directory", { skip: !hasTar }, async () => {
   const directory = await createTemporaryDirectory();
   const source = path.join(directory, "source");
@@ -152,7 +291,8 @@ test("offsite workflow requires explicit recipient and remote configuration", ()
     WPTECH_OFFSITE_REMOTE: "archive:wptech/staging"
   }), {
     recipient: `age1${"a".repeat(30)}`,
-    remote: "archive:wptech/staging"
+    remote: "archive:wptech/staging",
+    identityFile: undefined
   });
 });
 
@@ -169,4 +309,62 @@ test("offsite export includes the integrity manifest with both encrypted artifac
       `${fixture.id}-session.sql.gz`
     ]
   );
+});
+
+test("offsite export encrypts, retrieves, decrypts, and compares a test copy", { skip: !hasTar }, async () => {
+  const directory = await createTemporaryDirectory();
+  const source = path.join(directory, "source");
+  const backupDirectory = path.join(directory, "backups");
+  await fs.mkdir(source);
+  await fs.mkdir(backupDirectory);
+  await fs.writeFile(path.join(source, "portal.json"), JSON.stringify({
+    users: [], items: [], cabinets: [], tickets: [], activity: []
+  }));
+  const id = createBackupId(new Date("2026-03-19T08:30:00.123Z"));
+  const appPath = path.join(backupDirectory, `${id}-data.tar.gz`);
+  execFileSync("tar", ["-czf", appPath, "-C", source, "."]);
+  const sessionPath = path.join(backupDirectory, `${id}-session.sql.gz`);
+  await fs.writeFile(sessionPath, gzipSync("CREATE TABLE `sessions` (`session_id` varchar(128));"));
+  const appHash = crypto.createHash("sha256").update(await fs.readFile(appPath)).digest("hex");
+  const sessionHash = crypto.createHash("sha256").update(await fs.readFile(sessionPath)).digest("hex");
+  const manifestPath = path.join(backupDirectory, `${id}-manifest.sha256`);
+  await fs.writeFile(manifestPath, `${appHash}  ${path.basename(appPath)}\n${sessionHash}  ${path.basename(sessionPath)}\n`);
+  const identityFile = path.join(directory, "age-identity.txt");
+  await fs.writeFile(identityFile, "synthetic-age-identity-only-for-test", { mode: 0o600 });
+  const remoteObjects = new Map();
+  const env = {
+    WPTECH_AGE_RECIPIENT: `age1${"a".repeat(30)}`,
+    WPTECH_OFFSITE_REMOTE: "archive:wptech/staging",
+    WPTECH_AGE_IDENTITY_FILE: identityFile
+  };
+  const runCommand = async (command, args) => {
+    if (command === "age" && args[0] === "--recipient") {
+      await fs.copyFile(args[4], args[3]);
+      return "";
+    }
+    if (command === "age" && args[0] === "--decrypt") {
+      await fs.copyFile(args[5], args[4]);
+      return "";
+    }
+    if (command === "rclone" && args[0] === "lsf") return "";
+    if (command === "rclone" && args[0] === "copyto" && args[1] === "--immutable") {
+      remoteObjects.set(args[3], await fs.readFile(args[2]));
+      return "";
+    }
+    if (command === "rclone" && args[0] === "copyto") {
+      await fs.writeFile(args[2], remoteObjects.get(args[1]));
+      return "";
+    }
+    throw new Error(`Unexpected mocked command: ${command}`);
+  };
+
+  const result = await require("../../scripts/export-offsite-backup").exportOffsiteBackup({
+    manifestPath,
+    env,
+    runCommand
+  });
+  assert.equal(result.backupId, id);
+  assert.equal(remoteObjects.size, 3);
+  assert.ok((await fs.readdir(backupDirectory)).some((name) => name.endsWith(".age")));
+  assert.equal((await fs.readdir(backupDirectory)).some((name) => name.startsWith(".offsite-verify-")), false);
 });

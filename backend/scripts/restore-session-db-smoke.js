@@ -48,7 +48,11 @@ async function importSql(containerId, databaseName, dumpPath) {
   await Promise.all([importPromise, exitPromise]);
 }
 
-async function restoreSessionDatabaseSmoke({ manifestPath, env = process.env } = {}) {
+async function restoreSessionDatabaseSmoke({
+  manifestPath,
+  env = process.env,
+  runCommand = runCapture
+} = {}) {
   if (!manifestPath) throw new Error("A verified backup manifest is required.");
   const databaseName = env.WPTECH_SESSION_DB_NAME || "wptech_portal_staging";
   const image = env.WPTECH_RESTORE_MARIADB_IMAGE || "mariadb:11.4";
@@ -60,11 +64,12 @@ async function restoreSessionDatabaseSmoke({ manifestPath, env = process.env } =
   const containerName = `wptech-restore-test-${randomUUID()}`;
   let containerId;
   let stage = "preflight";
+  let operationError;
 
   try {
-    await runCapture("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+    await runCommand("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
     stage = "start_isolated_database";
-    containerId = await runCapture("docker", [
+    containerId = await runCommand("docker", [
       "run", "--detach", "--rm", "--name", containerName, "--network", "none",
       "--tmpfs", "/var/lib/mysql:rw,noexec,nosuid,size=512m",
       "--tmpfs", "/run/mysqld:rw,noexec,nosuid,size=64m",
@@ -73,7 +78,7 @@ async function restoreSessionDatabaseSmoke({ manifestPath, env = process.env } =
       image
     ]);
 
-    const mounts = JSON.parse(await runCapture("docker", [
+    const mounts = JSON.parse(await runCommand("docker", [
       "inspect", "--format", "{{json .Mounts}}", containerId
     ]));
     if (!Array.isArray(mounts) ||
@@ -87,7 +92,7 @@ async function restoreSessionDatabaseSmoke({ manifestPath, env = process.env } =
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt += 1) {
       try {
-        await runCapture("docker", ["exec", containerId, "mariadb-admin", "--user=root", "ping", "--silent"]);
+        await runCommand("docker", ["exec", containerId, "mariadb-admin", "--user=root", "ping", "--silent"]);
         ready = true;
         break;
       } catch {
@@ -99,18 +104,22 @@ async function restoreSessionDatabaseSmoke({ manifestPath, env = process.env } =
     stage = "restore_session_dump";
     await importSql(containerId, databaseName, sqlDump.path);
     stage = "verify_restored_sessions";
-    const rowCountText = await runCapture("docker", [
+    const rowCountText = await runCommand("docker", [
       "exec", containerId, "mariadb", "--user=root", "--database", databaseName,
       "--skip-column-names", "--batch", "-e", "SELECT COUNT(*) FROM `sessions`"
     ]);
     if (!/^\d+$/.test(rowCountText)) throw new Error("Restored sessions table could not be queried.");
     return { backupId: backup.id, restoredSessionRows: Number(rowCountText) };
+  } catch (error) {
+    operationError = error;
+    throw error;
   } finally {
     if (containerId) {
       try {
-        await runCapture("docker", ["stop", "--time", "10", containerId]);
-      } catch {
-        log("warn", "isolated_database_cleanup_failed", { containerId });
+        await runCommand("docker", ["stop", "--time", "10", containerId]);
+      } catch (error) {
+        log("error", "isolated_database_cleanup_failed", { containerId, stage, message: error.message });
+        if (!operationError) throw new Error("Isolated MariaDB restore succeeded, but its temporary container could not be stopped.");
       }
     }
   }

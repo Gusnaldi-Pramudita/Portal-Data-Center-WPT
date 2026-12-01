@@ -21,7 +21,7 @@ umask 077
 config_file="$(mktemp /tmp/wptech-backup-XXXXXX.cnf)"
 trap 'rm -f "$config_file"' EXIT
 cat > "$config_file"
-mariadb-dump --defaults-extra-file="$config_file" --single-transaction --skip-lock-tables --quick --databases "$1"`;
+mariadb-dump --defaults-extra-file="$config_file" --single-transaction --skip-lock-tables --quick --skip-triggers --no-tablespaces "$1" sessions`;
 
 function log(level, event, details = {}) {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details })}\n`);
@@ -35,6 +35,7 @@ function readConfig(env = process.env) {
     sessionDbName: env.WPTECH_SESSION_DB_NAME || "wptech_portal_staging",
     mysqlCnf: env.WPTECH_MYSQL_CNF ? path.resolve(env.WPTECH_MYSQL_CNF) : undefined,
     helperImage: env.WPTECH_BACKUP_HELPER_IMAGE || "busybox:1.36.1",
+    minFreeBytes: Number(env.WPTECH_MIN_FREE_BYTES || 1024 * 1024 * 1024),
     retentionDaily: Number(env.WPTECH_RETENTION_DAILY || 7),
     retentionWeekly: Number(env.WPTECH_RETENTION_WEEKLY || 4)
   };
@@ -49,6 +50,9 @@ function readConfig(env = process.env) {
     !Number.isInteger(config.retentionWeekly) || config.retentionWeekly < 1) {
     throw new Error("Retention counts must be positive integers.");
   }
+  if (!Number.isSafeInteger(config.minFreeBytes) || config.minFreeBytes < 0) {
+    throw new Error("WPTECH_MIN_FREE_BYTES must be a non-negative safe integer.");
+  }
   return config;
 }
 
@@ -56,26 +60,130 @@ async function ensurePrivateDirectory(directory) {
   await fsp.mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await fsp.lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Backup directory must be a real directory.");
-  if (process.platform !== "win32" && (stat.mode & 0o077) !== 0) {
-    throw new Error("Backup directory permissions must be 0700 or more restrictive.");
+  if (process.platform !== "win32") {
+    if ((stat.mode & 0o077) !== 0) {
+      throw new Error("Backup directory permissions must be 0700 or more restrictive.");
+    }
+    if (process.platform === "linux" && (stat.uid !== 0 || stat.gid !== 0)) {
+      throw new Error("Backup directory must be owned by root:root.");
+    }
+    if (await fsp.realpath(directory) !== path.resolve(directory)) {
+      throw new Error("Backup directory path must not resolve through a symlink.");
+    }
   }
 }
 
 async function readMysqlOptionFile(configPath) {
-  const stat = await fsp.lstat(configPath);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536) {
-    throw new Error("MariaDB option file must be a regular file no larger than 64 KiB.");
+  const noFollow = fs.constants.O_NOFOLLOW || 0;
+  const optionFile = await fsp.open(configPath, fs.constants.O_RDONLY | noFollow);
+  try {
+    const stat = await optionFile.stat();
+    if (!stat.isFile() || stat.size > 65536) {
+      throw new Error("MariaDB option file must be a regular file no larger than 64 KiB.");
+    }
+    if (process.platform !== "win32") {
+      if ((stat.mode & 0o077) !== 0) {
+        throw new Error("MariaDB option file permissions must be 0600 or more restrictive.");
+      }
+      if (process.platform === "linux" && (stat.uid !== 0 || stat.gid !== 0)) {
+        throw new Error("MariaDB option file must be owned by root:root.");
+      }
+    }
+    const content = await optionFile.readFile();
+    return validateOptionFileContent(content);
+  } finally {
+    await optionFile.close();
   }
-  if (process.platform !== "win32" && (stat.mode & 0o077) !== 0) {
-    throw new Error("MariaDB option file permissions must be 0600 or more restrictive.");
+}
+
+function validateOptionFileContent(content) {
+  const text = Buffer.isBuffer(content) ? content.toString("utf8") : String(content);
+  let sectionSeen = false;
+  const options = new Set();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    if (line.startsWith("!")) throw new Error("MariaDB option file must contain no include directives.");
+    if (/^\[[^\]]+\]$/.test(line)) {
+      if (line !== "[client]" || sectionSeen) {
+        throw new Error("MariaDB option file must contain exactly one [client] section.");
+      }
+      sectionSeen = true;
+      continue;
+    }
+    const option = line.match(/^([A-Za-z0-9_-]+)\s*=\s*(.*)$/);
+    if (!sectionSeen || !option || !["user", "password", "protocol", "socket"].includes(option[1]) ||
+      options.has(option[1])) {
+      throw new Error("MariaDB option file contains an unsupported or duplicate option.");
+    }
+    if (["user", "password"].includes(option[1]) && !option[2].trim()) {
+      throw new Error("MariaDB option file must contain client user/password settings.");
+    }
+    options.add(option[1]);
   }
-  const content = await fsp.readFile(configPath);
-  const text = content.toString("utf8");
-  if (/^\s*!/m.test(text) || !/^\s*\[client\]\s*$/m.test(text) ||
-    !/^\s*user\s*=\s*\S/m.test(text) || !/^\s*password\s*=\s*\S/m.test(text)) {
-    throw new Error("MariaDB option file must contain client user/password settings and no include directives.");
+  if (!sectionSeen || !options.has("user") || !options.has("password")) {
+    throw new Error("MariaDB option file must contain client user/password settings.");
   }
-  return content;
+  return Buffer.isBuffer(content) ? content : Buffer.from(text);
+}
+
+function assertFreeSpace(availableBytes, estimatedDataBytes, minimumFreeBytes) {
+  const requiredBytes = estimatedDataBytes + minimumFreeBytes;
+  if (!Number.isSafeInteger(availableBytes) || !Number.isSafeInteger(requiredBytes) ||
+    availableBytes < requiredBytes) {
+    throw new Error("Insufficient free space for a conservative backup estimate.");
+  }
+  return { availableBytes, requiredBytes };
+}
+
+async function ensureFreeSpace(directory, estimatedDataBytes, minimumFreeBytes) {
+  const stats = await fsp.statfs(directory);
+  const availableBytes = stats.bavail * stats.bsize;
+  return assertFreeSpace(availableBytes, estimatedDataBytes, minimumFreeBytes);
+}
+
+async function acquireBackupLock(directory) {
+  const lockPath = path.join(directory, ".backup.lock");
+  let lock;
+  try {
+    lock = await fsp.open(lockPath, "wx", 0o600);
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      throw new Error("A backup lock already exists; confirm no backup is running before removing a stale lock.");
+    }
+    throw error;
+  }
+
+  let initialStat;
+  try {
+    initialStat = await lock.stat();
+    await lock.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+    await lock.sync();
+  } catch (error) {
+    await lock.close();
+    try {
+      const current = await fsp.lstat(lockPath);
+      if (initialStat && current.dev === initialStat.dev && current.ino === initialStat.ino) {
+        await fsp.unlink(lockPath);
+      } else {
+        log("warn", "backup_lock_cleanup_skipped", { reason: "lock inode changed or could not be verified" });
+      }
+    } catch (cleanupError) {
+      if (cleanupError.code !== "ENOENT") {
+        throw new Error("Failed to clean up an incomplete backup lock.");
+      }
+    }
+    throw error;
+  }
+
+  return async function releaseBackupLock() {
+    await lock.close();
+    const current = await fsp.lstat(lockPath);
+    if (current.dev !== initialStat.dev || current.ino !== initialStat.ino) {
+      throw new Error("Backup lock changed unexpectedly; refusing to remove it.");
+    }
+    await fsp.unlink(lockPath);
+  };
 }
 
 function runCapture(command, args) {
@@ -154,6 +262,17 @@ async function preflight(config) {
     throw new Error("Staging MariaDB container is not running.");
   }
   await runCapture("docker", ["image", "inspect", "--format", "{{.Id}}", config.helperImage]);
+  const volumeUsage = await runCapture("docker", [
+    "run", "--rm", "--network", "none", "--read-only", "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true", "--user", "1000:1000",
+    "--mount", `type=volume,source=${config.appVolume},target=/data,readonly`,
+    "--entrypoint", "du", config.helperImage, "-sk", "/data"
+  ]);
+  const usageMatch = volumeUsage.trim().match(/^(\d+)\s+\/data$/);
+  if (!usageMatch) throw new Error("Could not estimate the application volume size.");
+  const estimate = Number(usageMatch[1]) * 1024;
+  if (!Number.isSafeInteger(estimate)) throw new Error("Application volume size estimate is invalid.");
+  await ensureFreeSpace(config.backupDir, estimate, config.minFreeBytes);
 }
 
 async function publishNoReplace(tempPath, finalPath, onPublished) {
@@ -171,12 +290,18 @@ async function findCompleteBackups(directory) {
   }
   const complete = [];
   for (const id of ids) {
-    const files = [`${id}-data.tar.gz`, `${id}-session.sql.gz`, `${id}-manifest.sha256`];
-    if ((await Promise.all(files.map((file) => fsp.stat(path.join(directory, file)).then(() => true, () => false)))).every(Boolean)) {
-      complete.push({ id, date: parseBackupDate(id) });
+    const date = parseBackupDate(id);
+    if (!date) continue;
+    try {
+      const verified = await verifyBackupSet(path.join(directory, `${id}-manifest.sha256`));
+      const appArchive = verified.entries.find((entry) => entry.name.endsWith("-data.tar.gz"));
+      await verifySafeTarArchive(appArchive.path);
+      complete.push({ id, date });
+    } catch (error) {
+      log("warn", "retention_kept_unverified_backup", { backupId: id, message: error.message });
     }
   }
-  return complete.filter((backup) => backup.date);
+  return complete;
 }
 
 async function applyRetention(config, newBackupId) {
@@ -207,9 +332,12 @@ async function runBackup(options = {}) {
   const createdPaths = [];
   let verified = false;
   let backupId;
+  let releaseLock;
+  let operationError;
 
   try {
     await ensurePrivateDirectory(config.backupDir);
+    releaseLock = await acquireBackupLock(config.backupDir);
     const mysqlOptionFile = await readMysqlOptionFile(config.mysqlCnf);
     stage = "preflight";
     await preflight(config);
@@ -291,6 +419,7 @@ async function runBackup(options = {}) {
     }
     return { backupId, files: Object.values(names) };
   } catch (error) {
+    operationError = error;
     if (!verified) {
       let cleanupFailures = 0;
       for (const filePath of createdPaths.reverse()) {
@@ -304,6 +433,15 @@ async function runBackup(options = {}) {
     }
     log("error", "backup_failed", { stage, backupId, message: error.message });
     throw error;
+  } finally {
+    if (releaseLock) {
+      try {
+        await releaseLock();
+      } catch (error) {
+        log("error", "backup_lock_release_failed", { backupId, message: error.message });
+        if (!operationError) throw error;
+      }
+    }
   }
 }
 
@@ -324,4 +462,15 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readConfig, runBackup };
+module.exports = {
+  acquireBackupLock,
+  ensureFreeSpace,
+  ensurePrivateDirectory,
+  findCompleteBackups,
+  readConfig,
+  readMysqlOptionFile,
+  runBackup,
+  runToFile,
+  assertFreeSpace,
+  validateOptionFileContent
+};
