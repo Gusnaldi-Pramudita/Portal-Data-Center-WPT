@@ -1,6 +1,6 @@
 # WPTech Security, Backup, and Operations Runbook
 
-This runbook describes repository-side controls and operator actions. It does not configure a live host, deploy containers, send mail, or connect to a production database. Live completion must be recorded separately from local code/test results.
+This runbook describes repository-side controls and operator actions. It does not configure a live host, deploy containers, send mail, or connect to a production database. See [phase2-operations.md](./phase2-operations.md) for executable staging backup, scheduler, restore, offsite, credential-rotation, and monitoring procedures. Live completion must be recorded separately from local code/test results.
 
 ## 1. Architecture and current boundaries
 
@@ -14,7 +14,7 @@ This runbook describes repository-side controls and operator actions. It does no
 
 ## 2. Prerequisites and configuration
 
-Use Node.js 20 or newer for repository tooling. Production/staging deployment also requires Docker Engine and Compose, a dedicated MariaDB database/user, a stable trusted reverse-proxy address, and operator-managed secrets.
+Use supported Node.js 24 LTS for repository tooling and the backend image. The Ubuntu 24.04 host runtime installation and signature verification procedure is in [phase2-operations.md](./phase2-operations.md). Production/staging deployment also requires Docker Engine and Compose, a dedicated MariaDB database/user, a stable trusted reverse-proxy address, and operator-managed secrets.
 
 Never commit `.env` files, database credentials, session secrets, SMTP OAuth values, age private keys, or rclone credentials. Use the existing `.env.staging.example` only as a placeholder template and store the completed values on the deployment host with restrictive access.
 
@@ -57,85 +57,17 @@ Compose environment values can be inspected by a Docker administrator. Prefer Po
 - `SESSION_DB_SSL=false` is present in the current Compose files. Before routing session traffic outside a host-trusted private network, provision a certificate chain trusted by Node.js, set `SESSION_DB_SSL=true`, and verify that invalid/untrusted certificates fail closed. No DB TLS is claimed by this repository.
 - Do not rotate `SESSION_SECRET` casually: it invalidates sessions and is also used to protect stored SMTP settings. Plan and validate that rotation with an approved backup and recovery window.
 
-## 6. Staging backup
+## 6. Staging backup, scheduler, and retention
 
-### Prerequisites
+The hardened implementation and operator command sequence are maintained in [phase2-operations.md](./phase2-operations.md). The backup uses `/etc/wptech/backup-mariadb.cnf`, root-owned mode `0600`, and `/var/backups/wptech/staging`, root-owned mode `0700`. It uses an exclusive lock, verifies the staging volume/container/image, estimates free-space needs, dumps only `wptech_portal_staging.sessions`, writes checksummed artifacts, and verifies the manifest/archive before success. Database credentials are streamed to the MariaDB container and are not logged or placed in process arguments.
 
-The host operator must provide Node.js 20+, Docker access, `tar`, the running staging MariaDB container, and a locally available `busybox:1.36.1` image. The backup script does not pull images or start existing services. It reads `wptech_staging_data` using a read-only helper container and dumps only the configured session database.
-
-The script requires a MariaDB option file, not a password argument or environment value. Create it through a protected editor and restrict its permissions:
-
-```sh
-sudo install -d -o root -g root -m 0700 /etc/wptech/backup
-sudoedit /etc/wptech/backup/staging-client.cnf
-sudo chmod 0600 /etc/wptech/backup/staging-client.cnf
-sudo stat -c '%a %U:%G %n' /etc/wptech/backup /etc/wptech/backup/staging-client.cnf
-```
-
-The option file format is:
-
-```ini
-[client]
-user=wptech_staging_backup
-password=REPLACE_ON_HOST_ONLY
-protocol=socket
-```
-
-Replace the placeholder using the approved host secret procedure. Do not put a real password in shell history, a command argument, Git, an environment file, or logs. The script refuses group/world-readable option files and include directives. Ask the DBA to grant only what is required for a read-only dump of the staging session database.
-
-### Run a backup
-
-Set the following non-secret configuration in the protected operator environment:
-
-```text
-WPTECH_MYSQL_CNF=/etc/wptech/backup/staging-client.cnf
-WPTECH_BACKUP_DIR=/var/backups/wptech/staging
-WPTECH_APP_VOLUME=wptech_staging_data
-WPTECH_MARIADB_CONTAINER=wptech-mariadb
-WPTECH_SESSION_DB_NAME=wptech_portal_staging
-WPTECH_RETENTION_DAILY=7
-WPTECH_RETENTION_WEEKLY=4
-```
-
-Then run from a checked-out release:
-
-```sh
-umask 077
-node backend/scripts/backup-staging.js
-```
-
-The backup directory must be private (mode 0700). Each successful set contains a timestamped application tar.gz, compressed MariaDB dump, and SHA-256 manifest; files are mode 0600. The script emits structured logs, verifies gzip/checksums, validates safe tar member paths, rejects links/special files, checks for `portal.json` and the session table, and exits nonzero on failure. It does not log database credentials or SQL contents.
-
-The JSON archive is an online read of a volume. Application writes replace `portal.json` atomically, but reports and settings can change while the archive is traversed, so it is not a transactionally consistent snapshot across all files. For strict cross-file consistency, use an approved filesystem snapshot or a planned maintenance window.
-
-### Retention and scheduling
-
-Retention defaults to 7 daily and 4 weekly snapshots, configurable through the variables above. **No retention deletion occurs by default.** The script will consider retention only after the new backup set has passed verification and the operator explicitly supplies:
-
-```sh
-node backend/scripts/backup-staging.js --prune-approved
-```
-
-That flag is ongoing approval to delete managed older backup sets outside the configured daily/weekly keep set. The newest verified set is always retained. The script does not delete files with other names or incomplete/unrecognized sets. Inspect the logged `removedSets` and directory permissions after the first approved run.
-
-No schedule is installed by this repository. A systemd timer can be configured after the host path, user, Docker access, and retention approval are reviewed. Keep database passwords out of the unit and its `EnvironmentFile`; `WPTECH_MYSQL_CNF` is only a protected file path. Scheduling and retention are **not verified** until an operator observes successful scheduled runs and tests expiry behavior.
+The systemd service/timer templates are under `ops/systemd/`; installing/enabling them is an operator action gated on a successful manual backup, manifest verification, isolated JSON restore, and isolated MariaDB restore. The timer never opts into pruning. Retention is disabled by default; `--prune-approved` requires separate approval. Neither staging execution, scheduling, nor retention deletion has been performed by this repository work.
 
 ## 7. Encrypted offsite backup
 
-The repository includes `docs/offsite-backup.example` and `backend/scripts/export-offsite-backup.js`. Required tools are maintained `age` and `rclone`; the remote directory and credentials are operator-owned and are intentionally not supplied here.
+The implementation encrypts artifacts before remote transfer, uses unique immutable destinations, retrieves the ciphertext, and verifies its checksum. It can optionally decrypt a retrieved test copy only when `WPTECH_AGE_IDENTITY_FILE` is supplied; keep that private identity on an isolated recovery workstation, never in Git or the scheduled staging environment. Remote provider setup, real upload/retrieval/decryption, and restore remain operator-controlled. See [phase2-operations.md](./phase2-operations.md) for copy-ready steps and evidence requirements.
 
-1. Generate and retain the age private identity on an offline/admin-controlled system. Put only its public `age1...` recipient into the protected operator environment as `WPTECH_AGE_RECIPIENT`.
-2. Configure an existing rclone remote and set `WPTECH_OFFSITE_REMOTE` to an already-created destination directory, for example `remote-name:wptech/staging`. Keep any rclone configuration/credentials private and mode 0600.
-3. Run only after a local backup is verified:
-
-   ```sh
-   node backend/scripts/export-offsite-backup.js --manifest /var/backups/wptech/staging/<backup-id>-manifest.sha256
-   ```
-
-4. The script encrypts the data archive, session dump, and manifest before transfer; uses a unique backup-ID folder and immutable uploads; downloads each ciphertext to a temporary directory and compares SHA-256. It never removes local plaintext backups.
-5. A successful ciphertext retrieval check does **not** prove decryption or disaster recovery. On a separate restore workstation, retrieve all ciphertexts, decrypt using the offline private identity, and run `node backend/scripts/verify-backup.js --manifest ...` (or `verifyBackupSet` through the repository test tooling) before accepting the set. Record that real retrieval/decryption test.
-
-No recipient, remote destination, cloud account, or offsite credential is configured here. Offsite encryption/transfer/retrieval is **NOT VERIFIED**. If an export partially fails, retain all local files, inspect the unique remote folder, and use a new verified backup ID for the next attempt; do not overwrite or delete remote data without explicit approval.
+No recipient, remote destination, cloud account, or offsite credential is configured here. Remote upload, retrieval, decryption, and restore are **NOT VERIFIED**. Preserve local plaintext backups until a separately retrieved copy has passed isolated restore verification.
 
 ## 8. Restore and disaster-recovery procedures
 
@@ -194,13 +126,15 @@ The backend already has a Docker health check. Integrate with existing Zabbix/Gr
 
 - container health/restarts and backend HTTP availability;
 - MariaDB reachability, connection failures, and session table growth;
-- age of newest verified local backup and backup exit code;
+- `backend/scripts/backup-status.js` JSON status, age of newest verified local backup, verification failures, and free space;
 - age/status of newest remotely retrieved-and-decrypted backup;
 - free space on the backup filesystem and Docker host;
 - HTTPS certificate expiry and public proxy availability;
 - application 5xx rate and authentication 401/403/429 counts.
 
 Suggested initial alert thresholds for operator confirmation: backup older than 26 hours for a daily schedule; free disk below 20%; repeated backend unhealthy checks for 5 minutes; certificate expiry under 21 days; sustained 5xx above the service baseline. Tune to the approved RPO and service SLO. Do not expose unauthenticated metrics publicly.
+
+The Zabbix Agent example and restricted sudoers entry are in `ops/zabbix/`. Install only after reviewing the root-owned script path and validating the sudoers entry with `visudo -c`. No Zabbix/Grafana configuration or test alert receipt is claimed.
 
 Logs must not include passwords, session IDs/tokens, CSRF tokens, SMTP OAuth secrets, backup SQL, or database option-file contents. The login limiter is per-process with a per-IP/email threshold and a higher aggregate per-IP ceiling (10 times the configured per-identity threshold). This avoids immediately locking unrelated users behind a NAT while limiting credential spraying; counters reset on restart and are not shared across instances. Multi-instance deployments need an approved shared limiter.
 
@@ -210,34 +144,40 @@ Logs must not include passwords, session IDs/tokens, CSRF tokens, SMTP OAuth sec
 - Production email remains available when the production setting is false/absent; do not copy the staging flag blindly.
 - Microsoft 365 OAuth is **awaiting operator credentials and real-world validation**. No live email has been sent by this work.
 - Before rotating `SESSION_SECRET`, back up and validate both JSON data and sessions; coordinate session invalidation and whether saved encrypted SMTP settings must be re-entered.
-- Rotate DB/SMTP/backup credentials through the approved secret store, update the affected environment without printing values, restart only after change approval, then test with synthetic accounts and a non-delivering SMTP mock/staging setting.
+- MariaDB application and backup credentials are **potentially exposed** because prior values appeared in terminal/chat output. Administrator password, `SESSION_SECRET`, SMTP OAuth, NPM administration, Git deploy key, and age private key have **no evidence of exposure in this context**; this is not proof they are uncompromised.
+- Rotate DB/SMTP/backup credentials through the approved secret store, update the affected environment without printing values, restart only after change approval, then test with synthetic accounts and a non-delivering SMTP mock/staging setting. See the rotation matrix and rollback sequence in [phase2-operations.md](./phase2-operations.md).
 - Revoke old credentials only after successful validation and an approved rollback window. Never include new credentials in a commit or incident report.
 
 ## 11. CI and rollback
 
-`.github/workflows/ci.yml` runs backend tests, backend JavaScript syntax checks, frontend production build, production dependency audit, and a local Docker image build (including the existing permission smoke test). It has read-only repository permissions and no deployment or push step.
+`.github/workflows/ci.yml` runs backend tests, backend JavaScript syntax checks, frontend production build, production dependency audit, and a local Docker image build (including the existing permission smoke test) on Node.js 24. It has read-only repository permissions and no deployment or push step.
 
-No GitHub Actions run was initiated by this repository change. Secret scanning is not configured in the workflow; enable the organization's approved secret-scanning product or add a reviewed scanner/baseline after assessing existing demo/test literals. CI success is not a substitute for staging/production validation.
+Secret scanning is not configured in the workflow; use the organization's approved secret-scanning product or add a reviewed scanner/baseline after assessing existing demo/test literals. A local pattern scan is not a substitute for GitHub secret scanning. CI success is not a substitute for staging/production validation.
 
 For rollback, record the prior image digest, Compose configuration revision, backup ID, and database/volume identifiers before making a change. Roll back application image/config only; do not delete, rename, or downgrade persistent volumes automatically. Restore from backup only through the isolated validation and approval process above.
 
 ## 12. Production readiness checklist and current gates
 
-Status reflects repository tests/configuration in this work only. No live host, active NPM configuration, production DB, real SMTP, or offsite destination was accessed.
+Status reflects local repository validation and this worktree only. No live host, active NPM configuration, production DB, real SMTP, offsite destination, credential rotation, timer installation, or monitoring alert was accessed. The MariaDB 11.4 restore image was absent locally, so the isolated-container restore was not executed.
 
 | Gate | Status | Evidence / remaining work |
 |---|---|---|
-| G1 — Authentication and authorization | PASS | Backend regression suite covers login/logout, CSRF, session invalidation, roles, approval states, and protected routes. |
-| G2 — Customer data isolation | PASS | Cross-customer and customer-staff permission tests pass. |
-| G3 — HTTPS and reverse proxy security | MANUAL VERIFICATION REQUIRED | Trusted-proxy parsing and cookie tests pass; live NPM headers, stable IP, DNS, and certificate are not verified. |
-| G4 — Session persistence and logout | MANUAL VERIFICATION REQUIRED | MariaDB store configuration and logout tests exist; current live persistence/restart was not re-tested. |
-| G5 — Database and storage integrity | MANUAL VERIFICATION REQUIRED | JSON persistence and isolated restore checks are covered; production DB grants/TLS and live volume integrity require DBA/operator verification. |
-| G6 — Docker container security | PASS (repository configuration) | Compose config parses; non-root build smoke test is present. Verify behavior on the target Docker host before rollout. |
-| G7 — Backup consistency | MANUAL VERIFICATION REQUIRED | Backup script and unit tests are added; no live staging volume/database backup was created in this task. |
-| G8 — Restore verification | MANUAL VERIFICATION REQUIRED | Synthetic isolated JSON restore test is automated. Isolated MariaDB restore script is prepared but not run against live data. |
-| G9 — Encrypted offsite backup | BLOCKED | No recipient, remote, or offsite credentials supplied; transfer/retrieval/decryption is not verified. |
-| G10 — Credential rotation | MANUAL VERIFICATION REQUIRED | Runbook provided; no real credentials were changed. |
-| G11 — Monitoring and alerting | MANUAL VERIFICATION REQUIRED | Integration recommendations/thresholds provided; no monitoring system configured or queried. |
-| G12 — Production deployment and rollback | MANUAL VERIFICATION REQUIRED | No deployment or production rollback exercise was authorized or performed. |
+| G1 — Authentication and authorization | PASS | Local backend regression tests pass, including login/logout, roles, account status, rate limiting, and protected routes. |
+| G2 — Customer data isolation | PASS | Local cross-customer inventory, server, ticket, arrival, invoice, report, and PDF tests pass. |
+| G3 — Session and CSRF protection | PASS | Local CSRF, secure-cookie, session invalidation/authVersion, and trusted-proxy regression tests pass; live behavior is separate. |
+| G4 — HTTPS and reverse proxy | MANUAL VERIFICATION REQUIRED | Local trusted-proxy tests pass; live NPM headers/address, DNS, certificate, and HTTPS were not rechecked. |
+| G5 — Docker security | PASS | Compose templates parse with synthetic values and the Node 24 image build passes its non-root permission smoke test. |
+| G6 — MariaDB session persistence | MANUAL VERIFICATION REQUIRED | Production session-store tests/config pass; no staging DB persistence/restart or grants were reverified live. |
+| G7 — Application-data backup | MANUAL VERIFICATION REQUIRED | Backup hardening and failure-path tests pass; no real staging backup was run. |
+| G8 — Automated backup execution | MANUAL VERIFICATION REQUIRED | Validation, lock, output-failure, and retention primitives have isolated tests; the complete script was not run against Docker or staging. |
+| G9 — Scheduled backup operation | MANUAL VERIFICATION REQUIRED | Root-controlled systemd service/timer templates are present but not installed, enabled, or observed. |
+| G10 — Isolated restore verification | MANUAL VERIFICATION REQUIRED | Synthetic isolated JSON restore passes; MariaDB restore preflight failure is tested. Docker integration was not run because `mariadb:11.4` is not present locally; staging restore is unverified. |
+| G11 — Encrypted offsite backup | MANUAL VERIFICATION REQUIRED | Mocked flow verifies age/rclone command sequencing and integrity handling; actual age encryption, remote transfer, and recipient configuration are unverified. |
+| G12 — Offsite retrieval and restore | MANUAL VERIFICATION REQUIRED | Runbook supports recovery-host retrieval/decryption/isolated restore; no real remote object was fetched or restored. |
+| G13 — Credential rotation | MANUAL VERIFICATION REQUIRED | DB credentials are treated as potentially exposed; matrix/runbook exists, but no real credential was rotated. |
+| G14 — Monitoring and alerting | MANUAL VERIFICATION REQUIRED | Safe JSON status probe and Zabbix examples exist; no live integration or test alert receipt. |
+| G15 — CI and regression validation | PASS | Local backend tests, syntax checks, frontend build, full npm audit, Compose validation, and Docker image build pass. GitHub-hosted CI was not run. |
+| G16 — Operational runbooks | PASS | Host runtime, backup, least-privilege DB, scheduler, restore, offsite, rotation, monitoring, rollback, and preflight procedures are documented. |
+| G17 — Production deployment preflight | MANUAL VERIFICATION REQUIRED | No production environment, deployment, live secrets, or rollback was accessed. |
 
 WPTech is **NOT declared production ready** while any mandatory recovery, live security, credential, monitoring, or deployment gate remains unresolved.

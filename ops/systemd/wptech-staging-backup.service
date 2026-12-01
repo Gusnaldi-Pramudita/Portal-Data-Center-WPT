@@ -1,0 +1,32 @@
+[Unit]
+Description=WPTech staging backup
+Wants=docker.service
+After=docker.service
+ConditionPathIsRegular=/etc/wptech/backup-mariadb.cnf
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/wptech-staging
+EnvironmentFile=/etc/wptech/staging-backup.env
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+Environment=DOCKER_CONFIG=/run/wptech-staging-backup
+RuntimeDirectory=wptech-staging-backup
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/bin/test -x /usr/local/bin/node
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-backup.lock /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-staging.js
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/backups/wptech/staging /run/lock /run/wptech-staging-backup

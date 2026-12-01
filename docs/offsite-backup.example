@@ -3,3 +3,5 @@
 WPTECH_AGE_RECIPIENT=
 WPTECH_OFFSITE_REMOTE=
 RCLONE_CONFIG=
+# Optional: set only on a protected recovery workstation for decrypt verification.
+WPTECH_AGE_IDENTITY_FILE=
