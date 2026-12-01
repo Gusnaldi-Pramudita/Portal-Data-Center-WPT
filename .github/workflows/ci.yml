@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run backend tests
+        run: npm test
+
+      - name: Check backend JavaScript syntax
+        run: |
+          node -e "const { execFileSync } = require('node:child_process'); const files = execFileSync('git', ['ls-files', '-z', 'backend'], { encoding: 'utf8' }).split('\0').filter((file) => file.endsWith('.js')); for (const file of files) execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });"
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+
+      - name: Build hardened backend image
+        run: docker build --tag wptech-data-center-backend:ci .

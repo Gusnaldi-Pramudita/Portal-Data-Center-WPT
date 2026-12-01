@@ -1,0 +1,5 @@
+# Copy these names into the protected operator environment; leave values empty
+# until the operator configures an age recipient and rclone destination.
+WPTECH_AGE_RECIPIENT=
+WPTECH_OFFSITE_REMOTE=
+RCLONE_CONFIG=
