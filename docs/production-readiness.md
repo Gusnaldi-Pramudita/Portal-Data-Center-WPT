@@ -29,6 +29,8 @@ For production, set a randomly generated `SESSION_SECRET` of at least 32 charact
 5. Require HTTPS at the public proxy and verify Secure, HttpOnly, SameSite=Strict cookies, CSRF rejection, and logout over HTTPS.
 6. Confirm no host port is published for backend 3000 or MariaDB 3306. Do not modify active NPM hosts as part of this runbook.
 
+The production backend Compose template now requires `TRUST_PROXY` and attaches to the external `wptech_proxy_network`. Confirm that network exists and the configured address matches the live NPM container before applying the template.
+
 Compose configuration can be checked without starting services:
 
 ```sh

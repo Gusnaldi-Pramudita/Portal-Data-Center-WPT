@@ -6,6 +6,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      TRUST_PROXY: ${TRUST_PROXY:?Set the Nginx Proxy Manager IP or trusted proxy CIDR}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in the deployment environment}
       SESSION_DB_HOST: wptech-mariadb
       SESSION_DB_PORT: 3306
@@ -22,6 +23,7 @@ services:
       - wptech_portal_data:/app/data
     networks:
       - wptech_db_network
+      - wptech_proxy_network
     expose:
       - "3000"
     healthcheck:
@@ -50,6 +52,8 @@ services:
 
 networks:
   wptech_db_network:
+    external: true
+  wptech_proxy_network:
     external: true
 
 volumes:
