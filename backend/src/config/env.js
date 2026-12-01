@@ -23,9 +23,7 @@ function parseTrustProxy(value) {
     throw new Error("TRUST_PROXY harus false, jumlah hop, atau alamat IP/CIDR proxy tepercaya.");
   }
   const entries = configured.split(",").map((entry) => entry.trim());
-  const namedRanges = ["loopback", "linklocal", "uniquelocal"];
   for (const entry of entries) {
-    if (namedRanges.includes(entry.toLowerCase())) continue;
     const [address, prefix, ...extra] = entry.split("/");
     const version = net.isIP(address);
     if (!version || extra.length || (prefix !== undefined &&

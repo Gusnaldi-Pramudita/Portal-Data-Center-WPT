@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
 const { after, before, test } = require("node:test");
 const session = require("express-session");
 const { createTestEnvironment, readJson } = require("../helpers/testEnvironment");
@@ -8,6 +10,7 @@ let config;
 let resetLoginRateLimiter;
 let originalProduction;
 let originalTrustProxy;
+const backendRoot = path.resolve(__dirname, "../..");
 
 before(async () => {
   environment = await createTestEnvironment();
@@ -54,6 +57,33 @@ function cookieValue(setCookie) {
   return setCookie.split(";")[0];
 }
 
+test("TRUST_PROXY is disabled by default and rejects trust-all settings", () => {
+  const script = 'process.stdout.write(JSON.stringify(require("./src/config/env").trustProxy))';
+  const defaults = spawnSync(process.execPath, ["-e", script], {
+    cwd: backendRoot,
+    env: { ...process.env, NODE_ENV: "test", TRUST_PROXY: "" },
+    encoding: "utf8"
+  });
+  assert.equal(defaults.status, 0, defaults.stderr);
+  assert.equal(defaults.stdout, "false");
+
+  const trustedIp = spawnSync(process.execPath, ["-e", script], {
+    cwd: backendRoot,
+    env: { ...process.env, NODE_ENV: "test", TRUST_PROXY: "192.0.2.10" },
+    encoding: "utf8"
+  });
+  assert.equal(trustedIp.status, 0, trustedIp.stderr);
+  assert.equal(trustedIp.stdout, '"192.0.2.10"');
+
+  const trustAll = spawnSync(process.execPath, ["-e", script], {
+    cwd: backendRoot,
+    env: { ...process.env, NODE_ENV: "test", TRUST_PROXY: "true" },
+    encoding: "utf8"
+  });
+  assert.notEqual(trustAll.status, 0);
+  assert.match(trustAll.stderr, /TRUST_PROXY harus false/);
+});
+
 test("default configuration does not trust forwarded protocol headers", async () => {
   assert.equal(config.trustProxy, false);
   await withProductionApp(config.trustProxy, async ({ app, request }) => {
@@ -68,8 +98,8 @@ test("default configuration does not trust forwarded protocol headers", async ()
 
 test("trusted HTTPS proxy preserves secure session and CSRF through login", async () => {
   resetLoginRateLimiter();
-  await withProductionApp("loopback", async ({ app, request }) => {
-    assert.equal(app.get("trust proxy"), "loopback");
+  await withProductionApp("127.0.0.1", async ({ app, request }) => {
+    assert.equal(app.get("trust proxy"), "127.0.0.1");
     const bootstrap = await request("/api/auth/csrf", {
       headers: { "x-forwarded-proto": "https" }
     });
@@ -121,7 +151,7 @@ test("trusted HTTPS proxy preserves secure session and CSRF through login", asyn
 });
 
 test("production secure cookie is withheld without a trusted HTTPS context", async () => {
-  await withProductionApp("loopback", async ({ request }) => {
+  await withProductionApp("127.0.0.1", async ({ request }) => {
     const response = await request("/api/auth/csrf");
     assert.equal(response.status, 200);
     assert.equal(sessionCookie(response), "");
