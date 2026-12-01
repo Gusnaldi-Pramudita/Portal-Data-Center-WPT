@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # WPT Data Center Portal
 
 Portal Data Center PT Widjaja Piranti Teknologi dengan dua area terpisah: **Portal Internal** untuk staf WPT dan **Portal Customer** untuk pelanggan colocation.
@@ -83,9 +82,9 @@ Pilih OAuth 2.0 (disarankan) dan masukkan client ID, client secret, refresh toke
 
 ## Environment dan penyimpanan
 
-`DATA_FILE` dan `REPORTS_DIR` menunjuk penyimpanan lokal. Data lama di `data/portal.json` dipertahankan dan dimigrasikan untuk koleksi server/invoice/approval baru. Kredensial disimpan dengan scrypt; session memakai cookie `HttpOnly`, `SameSite=Strict`, dan `Secure` pada produksi.
+`DATA_FILE` dan `REPORTS_DIR` menunjuk penyimpanan lokal. Data lama di `data/portal.json` dipertahankan dan dimigrasikan untuk koleksi server/invoice/approval baru. Kredensial disimpan dengan scrypt; session memakai cookie `HttpOnly`, `SameSite=Strict`, dan `Secure` pada produksi. Development memakai session store in-memory; production memakai MariaDB melalui konfigurasi `SESSION_DB_*`.
 
-Untuk produksi, siapkan `SESSION_SECRET` acak minimal 32 karakter; pada data baru, sediakan `ADMIN_EMAIL` dan `ADMIN_PASSWORD` minimal 8 karakter. Kata sandi akun yang dibuat Admin WPT juga minimal 8 karakter. Penyimpanan JSON dan session MemoryStore cocok untuk demo satu proses, bukan untuk beberapa instance atau beban produksi. Migrasikan ke database dan session store bersama, aktifkan HTTPS, backup terjadwal, dan konfigurasi pemantauan sebelum penggunaan operasional.
+Untuk produksi, siapkan `SESSION_SECRET` acak minimal 32 karakter; pada data baru, sediakan `ADMIN_EMAIL` dan `ADMIN_PASSWORD` minimal 8 karakter. Kata sandi akun yang dibuat Admin WPT juga minimal 8 karakter. Data bisnis JSON memerlukan satu instance aplikasi dan volume persisten; login limiter juga bersifat lokal per proses. Konfigurasikan HTTPS, backup terjadwal, pemantauan, dan prosedur restore sebelum penggunaan operasional. Lihat [dokumen kesiapan operasional](./docs/production-readiness.md).
 
 ## Endpoint utama
 
@@ -99,6 +98,3 @@ Untuk produksi, siapkan `SESSION_SECRET` acak minimal 32 karakter; pada data bar
 - Customer staff: `GET|POST /api/customer/staff`, `PATCH /api/customer/staff/:id`
 - Kedatangan: `GET|POST /api/customer/arrivals`, `GET /api/internal/arrivals`, `PATCH /api/internal/arrivals/:id`
 - Invoice PDF: `/api/internal/invoices/:id/pdf` dan `/api/customer/invoices/:id/pdf`
-=======
-# Portal-Data-Center-WPT
->>>>>>> origin/main

@@ -74,6 +74,7 @@ The application can write:
 - `/app/data/email-settings.json`
 
 Do not mount a production portal JSON file or production report directory into the staging container.
+The container root filesystem is read-only; only `/app/data` and the bounded `/tmp` tmpfs are writable. Linux capabilities are dropped, privilege escalation is disabled, and Docker JSON logs rotate at the configured size/count. Validate these restrictions against the release's runtime writes before enabling traffic.
 
 For a new staging volume, let the application initialize synthetic demo data only in development/test; production with `NODE_ENV=production` requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
@@ -88,3 +89,4 @@ For a new staging volume, let the application initialize synthetic demo data onl
 7. Confirm CSRF and authVersion behavior.
 8. Confirm no public host port is published.
 9. Confirm no production database or business volume is mounted.
+10. Confirm the application stays healthy with its read-only root and can create/read an isolated test report under `/app/data/reports`.
