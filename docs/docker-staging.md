@@ -47,6 +47,8 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d
 
 The compose template does not publish a host port. It only exposes the backend to its Docker networks. The NPM proxy host must target `wptech-backend-staging:3000` on `wptech_proxy_network`. NPM must overwrite `X-Forwarded-Proto` with its own `$scheme` value; confirm the generated proxy configuration uses `proxy_set_header X-Forwarded-Proto $scheme;` and has no custom client-controlled override. The application trusts forwarded protocol information only from the configured `TRUST_PROXY` address/CIDR.
 
+The upstream NPM default proxy-host template sets `X-Forwarded-Proto` from `$scheme`; the live NPM version and any Advanced/custom configuration are not managed by this repository, so verify its generated configuration before enabling staging access.
+
 ## Staging database setup
 
 The dedicated staging database, user, and `sessions` table are out of scope for automatic application startup. Create them manually only after approval.
