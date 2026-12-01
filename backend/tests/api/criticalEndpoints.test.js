@@ -87,6 +87,66 @@ test("repeated invalid login attempts return HTTP 429", async () => {
   );
 });
 
+test("failed attempts for one customer do not lock out another user behind the same IP", async () => {
+  const { resetLoginRateLimiter } = require("../../src/middlewares/loginRateLimit");
+  resetLoginRateLimiter();
+  const bootstrap = await getCsrfToken(environment);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await environment.request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": bootstrap.token,
+        cookie: bootstrap.cookie
+      },
+      body: JSON.stringify({ email: "klien@wpt.local", password: "wrong-password" })
+    });
+    assert.equal(response.status, 401);
+  }
+
+  const otherUser = await environment.request("/api/auth/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-csrf-token": bootstrap.token,
+      cookie: bootstrap.cookie
+    },
+    body: JSON.stringify({ email: "admin@wpt.local", password: "WptDemo2026!" })
+  });
+  assert.equal(otherUser.status, 200);
+});
+
+test("per-IP aggregate ceiling limits credential spraying without the per-account threshold", async () => {
+  const { resetLoginRateLimiter } = require("../../src/middlewares/loginRateLimit");
+  resetLoginRateLimiter();
+  const bootstrap = await getCsrfToken(environment);
+
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const response = await environment.request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": bootstrap.token,
+        cookie: bootstrap.cookie
+      },
+      body: JSON.stringify({ email: `spray-${attempt}@example.test`, password: "wrong-password" })
+    });
+    assert.equal(response.status, 401);
+  }
+
+  const limited = await environment.request("/api/auth/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-csrf-token": bootstrap.token,
+      cookie: bootstrap.cookie
+    },
+    body: JSON.stringify({ email: "admin@wpt.local", password: "WptDemo2026!" })
+  });
+  assert.equal(limited.status, 429);
+});
+
 test("rate limiter does not affect unrelated endpoints", async () => {
   const response = await environment.request("/api/auth/me");
   assert.equal(response.status, 200);
@@ -234,4 +294,41 @@ test("logout invalidates the session", async () => {
   });
   assert.equal(me.status, 200);
   assert.equal((await readJson(me)).user, null);
+});
+
+test("changing an account password invalidates its existing session", async () => {
+  const { resetLoginRateLimiter } = require("../../src/middlewares/loginRateLimit");
+  resetLoginRateLimiter();
+  const customerLogin = await login(environment, "klien@wpt.local", "WptDemo2026!");
+  assert.equal(customerLogin.response.status, 200);
+
+  const usersResponse = await environment.request("/api/internal/users", {
+    headers: { cookie: adminCookie }
+  });
+  assert.equal(usersResponse.status, 200);
+  const customer = (await readJson(usersResponse)).find((user) => user.email === "klien@wpt.local");
+  assert.ok(customer);
+
+  const bootstrap = await getCsrfToken(environment, adminCookie);
+  const update = await environment.request(`/api/internal/users/${customer.id}`, {
+    method: "PATCH",
+    headers: {
+      cookie: bootstrap.cookie,
+      "content-type": "application/json",
+      "x-csrf-token": bootstrap.token
+    },
+    body: JSON.stringify({ password: "ChangedFixturePassword2026!" })
+  });
+  assert.equal(update.status, 200);
+
+  const me = await environment.request("/api/auth/me", {
+    headers: { cookie: customerLogin.cookie }
+  });
+  assert.equal(me.status, 200);
+  assert.equal((await readJson(me)).user, null);
+
+  const protectedRequest = await environment.request("/api/customer/dashboard", {
+    headers: { cookie: customerLogin.cookie }
+  });
+  assert.equal(protectedRequest.status, 401);
 });
