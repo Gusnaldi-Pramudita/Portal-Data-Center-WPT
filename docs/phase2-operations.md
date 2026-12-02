@@ -147,13 +147,15 @@ For session DB restore, first confirm the MariaDB image is already available. Th
 
 Mount validation checks the exact `HostConfig.Tmpfs` destinations and options together with `.Mounts`. Docker may report the configured tmpfs in `HostConfig.Tmpfs` while leaving `.Mounts` empty; any volume or bind mount reported in `.Mounts` is rejected.
 
+Readiness requires a query against the configured database to return its exact name; `mariadb-admin ping` alone is not sufficient. Initialization has a bounded 120-second deadline. Import failures report only a diagnostic category, exit status, and optional MariaDB error number; raw stderr is intentionally not logged because it can contain SQL or session values.
+
 ```bash
 sudo docker image inspect mariadb:11.4
 sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/restore-session-db-smoke.js \
   --manifest /var/backups/wptech/staging/<backup-id>-manifest.sha256
 ```
 
-Do not proceed to scheduling unless the manual backup, integrity verification, JSON restore, and isolated MariaDB restore all succeed. If cleanup reports a stopped-container failure, inspect only the exact UUID-named test container before approved cleanup. Never use broad Docker prune commands.
+Do not proceed to scheduling unless the manual backup, integrity verification, JSON restore, and isolated MariaDB restore all succeed. If both graceful stop and targeted force removal fail, inspect only the exact UUID-named test container before approved cleanup. Never use broad Docker prune commands.
 
 ## 5. Daily systemd scheduler
 

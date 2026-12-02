@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -16,7 +16,10 @@ const {
 const { restoreAppData } = require("../../scripts/restore-app-data");
 const {
   assertIsolatedTmpfsMounts,
-  restoreSessionDatabaseSmoke
+  importSql,
+  runCapture: runRestoreCapture,
+  restoreSessionDatabaseSmoke,
+  waitForDatabaseReady
 } = require("../../scripts/restore-session-db-smoke");
 const { getBackupStatus } = require("../../scripts/backup-status");
 const {
@@ -252,6 +255,229 @@ test("isolated MariaDB restore stops at image preflight failure without starting
   assert.deepEqual(calls[0].args.slice(0, 2), ["image", "inspect"]);
 });
 
+test("target database query waits after mariadb-admin ping succeeds early", async () => {
+  const databaseName = "wptech_portal_staging";
+  let targetDatabaseExists = false;
+  let databaseQueries = 0;
+  let clock = 0;
+  const runCommand = async (_command, args) => {
+    if (args[2] === "mariadb-admin") return "mysqld is alive";
+    assert.equal(args[2], "mariadb");
+    assert.equal(args[args.indexOf("--database") + 1], databaseName);
+    assert.equal(args[args.indexOf("--execute") + 1], "SELECT DATABASE()");
+    databaseQueries += 1;
+    if (!targetDatabaseExists) {
+      const error = new Error("synthetic database not initialized");
+      error.exitCode = 1;
+      throw error;
+    }
+    return databaseName;
+  };
+
+  assert.equal(await runCommand("docker", [
+    "exec", "restore-test", "mariadb-admin", "--user=root", "ping", "--silent"
+  ]), "mysqld is alive");
+  const result = await waitForDatabaseReady({
+    containerId: "restore-test",
+    databaseName,
+    runCommand,
+    timeoutMs: 100,
+    pollIntervalMs: 10,
+    now: () => clock,
+    sleep: async (milliseconds) => {
+      clock += milliseconds;
+      targetDatabaseExists = true;
+    }
+  });
+
+  assert.equal(result.attempts, 2);
+  assert.equal(databaseQueries, 2);
+});
+
+test("database readiness tolerates initialization completing after several queries", async () => {
+  let clock = 0;
+  let attempts = 0;
+  const result = await waitForDatabaseReady({
+    containerId: "restore-test",
+    databaseName: "wptech_portal_staging",
+    runCommand: async () => {
+      attempts += 1;
+      if (attempts < 3) {
+        const error = new Error("synthetic database initialization in progress");
+        error.exitCode = 1;
+        throw error;
+      }
+      return "wptech_portal_staging";
+    },
+    timeoutMs: 100,
+    pollIntervalMs: 10,
+    now: () => clock,
+    sleep: async (milliseconds) => {
+      clock += milliseconds;
+    }
+  });
+
+  assert.equal(result.attempts, 3);
+  assert.equal(attempts, 3);
+});
+
+test("database readiness fails clearly when initialization exceeds its timeout", async () => {
+  let clock = 0;
+  let attempts = 0;
+  let failure;
+  try {
+    await waitForDatabaseReady({
+      containerId: "restore-test",
+      databaseName: "wptech_portal_staging",
+      runCommand: async () => {
+        attempts += 1;
+        const error = new Error("synthetic database unavailable");
+        error.exitCode = 1;
+        throw error;
+      },
+      timeoutMs: 25,
+      pollIntervalMs: 10,
+      now: () => clock,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+      }
+    });
+  } catch (error) {
+    failure = error;
+  }
+
+  assert.ok(failure instanceof Error);
+  assert.equal(failure.code, "MARIADB_INIT_TIMEOUT");
+  assert.equal(failure.attempts, 3);
+  assert.equal(failure.lastExitCode, 1);
+  assert.match(failure.message, /timed out.*accept queries/);
+  assert.equal(attempts, 3);
+});
+
+function mariaDbCommandSpawn(script) {
+  return (command, args, options) => {
+    assert.equal(command, "docker");
+    assert.deepEqual(args.slice(0, 4), ["exec", "-i", "restore-test", "mariadb"]);
+    assert.ok(args.includes("--user=root"));
+    assert.ok(args.includes("--database"));
+    return spawn(process.execPath, ["-e", script], options);
+  };
+}
+
+async function captureError(promise) {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  assert.fail("Expected operation to reject.");
+}
+
+test("restore command capture enforces a subprocess timeout", async () => {
+  const error = await captureError(runRestoreCapture(
+    process.execPath,
+    ["-e", "setInterval(() => {}, 1000)"],
+    { timeoutMs: 25 }
+  ));
+  assert.equal(error.code, "COMMAND_TIMEOUT");
+});
+
+test("SQL import streams and decompresses the verified dump into MariaDB", async () => {
+  const directory = await createTemporaryDirectory();
+  const dumpPath = path.join(directory, "sessions.sql.gz");
+  const sql = "CREATE TABLE `sessions` (`session_id` varchar(128));";
+  await fs.writeFile(dumpPath, gzipSync(sql));
+  const script = `
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => { input += chunk; });
+    process.stdin.on("end", () => {
+      if (input !== ${JSON.stringify(sql)}) process.exitCode = 2;
+    });
+  `;
+
+  await importSql("restore-test", "wptech_portal_staging", dumpPath, mariaDbCommandSpawn(script));
+});
+
+test("SQL import reports a non-zero MariaDB exit with a safe structured category", async () => {
+  const directory = await createTemporaryDirectory();
+  const dumpPath = path.join(directory, "sessions.sql.gz");
+  await fs.writeFile(dumpPath, gzipSync("CREATE TABLE `sessions` (`session_id` varchar(128));"));
+  const script = `
+    process.stdin.resume();
+    process.stdin.on("end", () => {
+      process.stderr.write("ERROR 1049 (42000): Unknown database");
+      process.exitCode = 17;
+    });
+  `;
+
+  const error = await captureError(importSql(
+    "restore-test",
+    "wptech_portal_staging",
+    dumpPath,
+    mariaDbCommandSpawn(script)
+  ));
+  assert.equal(error.code, "SQL_IMPORT_FAILED");
+  assert.equal(error.category, "database_not_found");
+  assert.equal(error.exitCode, 17);
+  assert.equal(error.mariaDbErrorCode, 1049);
+  assert.match(error.message, /database_not_found; exit code 17; MariaDB error 1049/);
+});
+
+test("SQL import bounds and redacts stderr that may contain SQL values or secrets", async () => {
+  const directory = await createTemporaryDirectory();
+  const dumpPath = path.join(directory, "sessions.sql.gz");
+  await fs.writeFile(dumpPath, gzipSync("INSERT INTO `sessions` VALUES ('private-session-data');"));
+  const sensitiveStderr = [
+    "ERROR 1064 (42000): syntax error near 'INSERT INTO sessions VALUES (",
+    "private-session-record auth-token-secret db-password-secret)' ",
+    "x".repeat(12000)
+  ].join("");
+  const script = `
+    process.stdin.resume();
+    process.stdin.on("end", () => {
+      process.stderr.write(${JSON.stringify(sensitiveStderr)});
+      process.exitCode = 1;
+    });
+  `;
+  const error = await captureError(importSql(
+    "restore-test",
+    "wptech_portal_staging",
+    dumpPath,
+    mariaDbCommandSpawn(script)
+  ));
+
+  assert.equal(error.category, "sql_syntax_error");
+  assert.equal(error.exitCode, 1);
+  assert.equal(error.mariaDbErrorCode, 1064);
+  assert.equal(error.stderrTruncated, true);
+  assert.equal(error.stderr, undefined);
+  for (const sensitiveValue of [
+    "private-session-record",
+    "auth-token-secret",
+    "db-password-secret",
+    "INSERT INTO sessions"
+  ]) {
+    assert.equal(error.message.includes(sensitiveValue), false);
+    assert.equal(JSON.stringify(error).includes(sensitiveValue), false);
+  }
+});
+
+test("SQL import contains malformed gzip input within the disposable restore", async () => {
+  const directory = await createTemporaryDirectory();
+  const dumpPath = path.join(directory, "sessions.sql.gz");
+  await fs.writeFile(dumpPath, "not a gzip archive");
+
+  const error = await captureError(importSql(
+    "restore-test",
+    "wptech_portal_staging",
+    dumpPath,
+    mariaDbCommandSpawn("process.stdin.resume();")
+  ));
+  assert.equal(error.code, "SQL_IMPORT_FAILED");
+  assert.equal(error.category, "invalid_compressed_dump");
+});
+
 function isolatedMariaDbInspect({ tmpfs, mounts = [] } = {}) {
   return JSON.stringify({
     HostConfig: {
@@ -316,31 +542,127 @@ test("isolated MariaDB restore rejects malformed Docker inspect output", () => {
   );
 });
 
-test("isolated MariaDB restore reports cleanup failure after an otherwise successful restore", async () => {
+function restoreCommandCapture(calls) {
+  return async (_command, args) => {
+    calls.push(args);
+    if (args[0] === "image") return "sha256:synthetic";
+    if (args[0] === "run") return "synthetic-container-id";
+    if (args[0] === "inspect") return isolatedMariaDbInspect();
+    if (args[0] === "exec" && args.includes("SELECT DATABASE()")) return "wptech_portal_staging";
+    if (args[0] === "exec" && args.includes("SELECT COUNT(*) FROM `sessions`")) return "0";
+    if (args[0] === "stop") return "";
+    throw new Error(`Unexpected Docker command: ${args.join(" ")}`);
+  };
+}
+
+function assertIsolatedMariaDbRunArgs(args) {
+  assert.ok(args.includes("--rm"));
+  assert.deepEqual(args.slice(args.indexOf("--network"), args.indexOf("--network") + 2), ["--network", "none"]);
+  const tmpfsMounts = args.reduce((mounts, argument, index) => {
+    if (argument === "--tmpfs") mounts.push(args[index + 1]);
+    return mounts;
+  }, []);
+  assert.deepEqual(tmpfsMounts, [
+    "/var/lib/mysql:rw,noexec,nosuid,size=512m",
+    "/run/mysqld:rw,noexec,nosuid,size=64m"
+  ]);
+  assert.equal(args.some((argument) => ["--publish", "--publish-all", "-p"].includes(argument)), false);
+  assert.equal(args.some((argument) => ["--volume", "--mount", "-v"].includes(argument)), false);
+}
+
+test("isolated MariaDB restore imports only after the target database is queryable and cleans up", async () => {
   const directory = await createTemporaryDirectory();
   const fixture = await createBackupFixture(directory);
   const calls = [];
-  await assert.rejects(restoreSessionDatabaseSmoke({
+  let databaseReady = false;
+  const result = await restoreSessionDatabaseSmoke({
     manifestPath: fixture.manifestPath,
     runCommand: async (_command, args) => {
       calls.push(args);
       if (args[0] === "image") return "sha256:synthetic";
       if (args[0] === "run") return "synthetic-container-id";
       if (args[0] === "inspect") return isolatedMariaDbInspect();
-      if (args[0] === "exec" && args[2] === "mariadb-admin") return "";
-      if (args[0] === "exec" && args[2] === "mariadb") return "0";
-      if (args[0] === "stop") throw new Error("synthetic stop failure");
+      if (args[0] === "exec" && args.includes("SELECT DATABASE()")) {
+        databaseReady = true;
+        return "wptech_portal_staging";
+      }
+      if (args[0] === "exec" && args.includes("SELECT COUNT(*) FROM `sessions`")) return "3";
+      if (args[0] === "stop") return "";
       throw new Error(`Unexpected Docker command: ${args.join(" ")}`);
     },
-    importDump: async () => {}
-  }), /temporary container could not be stopped/);
+    importDump: async () => {
+      assert.equal(databaseReady, true);
+    }
+  });
 
-  const runArgs = calls.find((args) => args[0] === "run");
-  assert.ok(runArgs.includes("--rm"));
-  assert.deepEqual(runArgs.slice(runArgs.indexOf("--network"), runArgs.indexOf("--network") + 2), ["--network", "none"]);
-  assert.equal(runArgs.includes("--publish"), false);
-  assert.equal(runArgs.includes("--volume"), false);
+  assert.deepEqual(result, { backupId: fixture.id, restoredSessionRows: 3 });
   assert.equal(calls.some((args) => args[0] === "stop"), true);
+  assert.equal(calls.some((args) => args[0] === "exec" && args[2] === "mariadb-admin"), false);
+  assertIsolatedMariaDbRunArgs(calls.find((args) => args[0] === "run"));
+});
+
+test("isolated MariaDB restore stops its disposable container after an import failure", async () => {
+  const directory = await createTemporaryDirectory();
+  const fixture = await createBackupFixture(directory);
+  const calls = [];
+  await assert.rejects(restoreSessionDatabaseSmoke({
+    manifestPath: fixture.manifestPath,
+    runCommand: restoreCommandCapture(calls),
+    importDump: async () => {
+      const error = new Error("SQL restore failed (sql_syntax_error; exit code 1; MariaDB error 1064).");
+      error.code = "SQL_IMPORT_FAILED";
+      throw error;
+    }
+  }), /SQL restore failed \(sql_syntax_error/);
+
+  assert.equal(calls.some((args) => args[0] === "stop"), true);
+});
+
+test("isolated MariaDB restore force-removes its container if graceful stop fails", async () => {
+  const directory = await createTemporaryDirectory();
+  const fixture = await createBackupFixture(directory);
+  const calls = [];
+  const runCommand = restoreCommandCapture(calls);
+  const result = await restoreSessionDatabaseSmoke({
+    manifestPath: fixture.manifestPath,
+    runCommand: async (command, args, options) => {
+      if (args[0] === "stop") {
+        calls.push(args);
+        throw new Error("synthetic stop failure");
+      }
+      if (args[0] === "rm") {
+        calls.push(args);
+        return "";
+      }
+      return runCommand(command, args, options);
+    },
+    importDump: async () => {}
+  });
+
+  assert.equal(result.backupId, fixture.id);
+  assert.equal(calls.some((args) => args[0] === "rm" && args.includes("--force") && args.includes("--volumes")), true);
+});
+
+test("isolated MariaDB restore reports cleanup failure after an otherwise successful restore", async () => {
+  const directory = await createTemporaryDirectory();
+  const fixture = await createBackupFixture(directory);
+  const calls = [];
+  const runCommand = restoreCommandCapture(calls);
+  await assert.rejects(restoreSessionDatabaseSmoke({
+    manifestPath: fixture.manifestPath,
+    runCommand: async (command, args, options) => {
+      if (args[0] === "stop" || args[0] === "rm") {
+        calls.push(args);
+        throw new Error("synthetic cleanup failure");
+      }
+      return runCommand(command, args, options);
+    },
+    importDump: async () => {}
+  }), /temporary container could not be stopped or removed/);
+
+  assertIsolatedMariaDbRunArgs(calls.find((args) => args[0] === "run"));
+  assert.equal(calls.some((args) => args[0] === "stop"), true);
+  assert.equal(calls.some((args) => args[0] === "rm"), true);
 });
 
 test("backup lock is exclusive and is released only by its owner", async () => {
