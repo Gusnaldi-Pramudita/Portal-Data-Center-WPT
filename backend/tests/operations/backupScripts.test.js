@@ -21,7 +21,9 @@ const {
   assertFreeSpace,
   ensurePrivateDirectory,
   findCompleteBackups,
+  preflight,
   readConfig,
+  runCapture,
   runToFile,
   validateOptionFileContent
 } = require("../../scripts/backup-staging");
@@ -132,6 +134,57 @@ test("backup preflight rejects insufficient free space", () => {
     requiredBytes: 2048
   });
   assert.throws(() => assertFreeSpace(1024, 1024, 1024), /Insufficient free space/);
+});
+
+function preflightCapture({ volumeName = "wptech_staging_data\n", runningState = "true\n" } = {}) {
+  return async (_command, args) => {
+    if (args[0] === "volume") return volumeName;
+    if (args[0] === "container") return runningState;
+    if (args[0] === "image") return "sha256:synthetic\n";
+    if (args[0] === "run") return "1\t/data\n";
+    throw new Error(`Unexpected preflight command: ${args[0]}`);
+  };
+}
+
+function preflightConfig() {
+  return {
+    appVolume: "wptech_staging_data",
+    mariadbContainer: "wptech-mariadb",
+    helperImage: "busybox:1.36.1",
+    backupDir: os.tmpdir(),
+    minFreeBytes: 0
+  };
+}
+
+test("backup preflight accepts Docker volume names terminated by LF or CRLF", async () => {
+  await assert.doesNotReject(preflight(preflightConfig(), preflightCapture({
+    volumeName: "wptech_staging_data\n"
+  }), async () => {}));
+  await assert.doesNotReject(preflight(preflightConfig(), preflightCapture({
+    volumeName: "wptech_staging_data\r\n"
+  }), async () => {}));
+});
+
+test("backup preflight rejects a Docker volume name that does not match configuration", async () => {
+  await assert.rejects(
+    preflight(preflightConfig(), preflightCapture({ volumeName: "other_volume\n" }), async () => {}),
+    /Staging application volume was not found/
+  );
+});
+
+test("backup preflight accepts true LF state and rejects false LF state", async () => {
+  await assert.doesNotReject(preflight(preflightConfig(), preflightCapture({
+    runningState: "true\n"
+  }), async () => {}));
+  await assert.rejects(
+    preflight(preflightConfig(), preflightCapture({ runningState: "false\n" }), async () => {}),
+    /Staging MariaDB container is not running/
+  );
+});
+
+test("runCapture removes only trailing Docker-style line endings", async () => {
+  assert.equal(await runCapture(process.execPath, ["-e", "process.stdout.write('volume\\n')"]), "volume");
+  assert.equal(await runCapture(process.execPath, ["-e", "process.stdout.write('volume\\r\\n')"]), "volume");
 });
 
 test("backup directory validation rejects symlinks", { skip: process.platform === "win32" }, async () => {

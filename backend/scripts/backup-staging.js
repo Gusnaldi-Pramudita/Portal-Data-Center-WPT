@@ -27,6 +27,10 @@ function log(level, event, details = {}) {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details })}\n`);
 }
 
+function normalizeCommandOutput(output) {
+  return output.replace(/[\r\n]+$/, "");
+}
+
 function readConfig(env = process.env) {
   const config = {
     backupDir: path.resolve(env.WPTECH_BACKUP_DIR || "/var/backups/wptech/staging"),
@@ -206,7 +210,7 @@ function runCapture(command, args) {
     child.once("close", (code) => {
       if (failure) return reject(failure);
       if (code !== 0) return reject(new Error(`${command} exited with code ${code}.`));
-      resolve(Buffer.concat(chunks).toString("utf8"));
+      resolve(normalizeCommandOutput(Buffer.concat(chunks).toString("utf8")));
     });
   });
 }
@@ -250,19 +254,19 @@ async function runToFile(command, args, destination, input, compressOutput = fal
   }
 }
 
-async function preflight(config) {
-  const volumeName = await runCapture("docker", [
+async function preflight(config, capture = runCapture, checkFreeSpace = ensureFreeSpace) {
+  const volumeName = normalizeCommandOutput(await capture("docker", [
     "volume", "inspect", "--format", "{{.Name}}", config.appVolume
-  ]);
+  ]));
   if (volumeName !== config.appVolume) throw new Error("Staging application volume was not found.");
-  const isRunning = await runCapture("docker", [
+  const isRunning = normalizeCommandOutput(await capture("docker", [
     "container", "inspect", "--format", "{{.State.Running}}", config.mariadbContainer
-  ]);
+  ]));
   if (isRunning !== "true") {
     throw new Error("Staging MariaDB container is not running.");
   }
-  await runCapture("docker", ["image", "inspect", "--format", "{{.Id}}", config.helperImage]);
-  const volumeUsage = await runCapture("docker", [
+  await capture("docker", ["image", "inspect", "--format", "{{.Id}}", config.helperImage]);
+  const volumeUsage = await capture("docker", [
     "run", "--rm", "--network", "none", "--read-only", "--cap-drop=ALL",
     "--security-opt=no-new-privileges:true", "--user", "1000:1000",
     "--mount", `type=volume,source=${config.appVolume},target=/data,readonly`,
@@ -272,7 +276,7 @@ async function preflight(config) {
   if (!usageMatch) throw new Error("Could not estimate the application volume size.");
   const estimate = Number(usageMatch[1]) * 1024;
   if (!Number.isSafeInteger(estimate)) throw new Error("Application volume size estimate is invalid.");
-  await ensureFreeSpace(config.backupDir, estimate, config.minFreeBytes);
+  await checkFreeSpace(config.backupDir, estimate, config.minFreeBytes);
 }
 
 async function publishNoReplace(tempPath, finalPath, onPublished) {
@@ -469,7 +473,9 @@ module.exports = {
   findCompleteBackups,
   readConfig,
   readMysqlOptionFile,
+  preflight,
   runBackup,
+  runCapture,
   runToFile,
   assertFreeSpace,
   validateOptionFileContent
