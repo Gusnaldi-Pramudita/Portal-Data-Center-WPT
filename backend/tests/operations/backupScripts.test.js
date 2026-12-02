@@ -14,7 +14,10 @@ const {
   verifySafeTarArchive
 } = require("../../scripts/backup-utils");
 const { restoreAppData } = require("../../scripts/restore-app-data");
-const { restoreSessionDatabaseSmoke } = require("../../scripts/restore-session-db-smoke");
+const {
+  assertIsolatedTmpfsMounts,
+  restoreSessionDatabaseSmoke
+} = require("../../scripts/restore-session-db-smoke");
 const { getBackupStatus } = require("../../scripts/backup-status");
 const {
   acquireBackupLock,
@@ -247,6 +250,97 @@ test("isolated MariaDB restore stops at image preflight failure without starting
   );
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].args.slice(0, 2), ["image", "inspect"]);
+});
+
+function isolatedMariaDbInspect({ tmpfs, mounts = [] } = {}) {
+  return JSON.stringify({
+    HostConfig: {
+      Tmpfs: tmpfs || {
+        "/var/lib/mysql": "rw,noexec,nosuid,size=512m",
+        "/run/mysqld": "rw,noexec,nosuid,size=64m"
+      }
+    },
+    Mounts: mounts,
+    Config: { Volumes: { "/var/lib/mysql": {} } }
+  });
+}
+
+test("isolated MariaDB restore accepts valid tmpfs mounts in Docker inspect Mounts", () => {
+  assert.doesNotThrow(() => assertIsolatedTmpfsMounts(isolatedMariaDbInspect({
+    mounts: [
+      { Type: "tmpfs", Destination: "/var/lib/mysql" },
+      { Type: "tmpfs", Destination: "/run/mysqld" }
+    ]
+  })));
+});
+
+test("isolated MariaDB restore accepts HostConfig tmpfs when Docker omits tmpfs from Mounts", () => {
+  assert.doesNotThrow(() => assertIsolatedTmpfsMounts(isolatedMariaDbInspect()));
+});
+
+for (const [description, mount] of [
+  ["named volume", { Type: "volume", Name: "mariadb-data", Destination: "/var/lib/mysql" }],
+  ["anonymous volume", { Type: "volume", Name: "a".repeat(64), Destination: "/var/lib/mysql" }],
+  ["bind mount", { Type: "bind", Source: "/host/mysql", Destination: "/var/lib/mysql" }]
+]) {
+  test(`isolated MariaDB restore rejects a ${description}`, () => {
+    assert.throws(
+      () => assertIsolatedTmpfsMounts(isolatedMariaDbInspect({ mounts: [mount] })),
+      /unsafe or unexpected mount configuration/
+    );
+  });
+}
+
+test("isolated MariaDB restore rejects missing or incorrectly located tmpfs", () => {
+  assert.throws(
+    () => assertIsolatedTmpfsMounts(isolatedMariaDbInspect({
+      tmpfs: { "/run/mysqld": "rw,noexec,nosuid,size=64m" }
+    })),
+    /unsafe or unexpected mount configuration/
+  );
+  assert.throws(
+    () => assertIsolatedTmpfsMounts(isolatedMariaDbInspect({
+      tmpfs: {
+        "/var/lib/mariadb": "rw,noexec,nosuid,size=512m",
+        "/run/mysqld": "rw,noexec,nosuid,size=64m"
+      }
+    })),
+    /unsafe or unexpected mount configuration/
+  );
+});
+
+test("isolated MariaDB restore rejects malformed Docker inspect output", () => {
+  assert.throws(
+    () => assertIsolatedTmpfsMounts("{malformed"),
+    /malformed Docker inspect output/
+  );
+});
+
+test("isolated MariaDB restore reports cleanup failure after an otherwise successful restore", async () => {
+  const directory = await createTemporaryDirectory();
+  const fixture = await createBackupFixture(directory);
+  const calls = [];
+  await assert.rejects(restoreSessionDatabaseSmoke({
+    manifestPath: fixture.manifestPath,
+    runCommand: async (_command, args) => {
+      calls.push(args);
+      if (args[0] === "image") return "sha256:synthetic";
+      if (args[0] === "run") return "synthetic-container-id";
+      if (args[0] === "inspect") return isolatedMariaDbInspect();
+      if (args[0] === "exec" && args[2] === "mariadb-admin") return "";
+      if (args[0] === "exec" && args[2] === "mariadb") return "0";
+      if (args[0] === "stop") throw new Error("synthetic stop failure");
+      throw new Error(`Unexpected Docker command: ${args.join(" ")}`);
+    },
+    importDump: async () => {}
+  }), /temporary container could not be stopped/);
+
+  const runArgs = calls.find((args) => args[0] === "run");
+  assert.ok(runArgs.includes("--rm"));
+  assert.deepEqual(runArgs.slice(runArgs.indexOf("--network"), runArgs.indexOf("--network") + 2), ["--network", "none"]);
+  assert.equal(runArgs.includes("--publish"), false);
+  assert.equal(runArgs.includes("--volume"), false);
+  assert.equal(calls.some((args) => args[0] === "stop"), true);
 });
 
 test("backup lock is exclusive and is released only by its owner", async () => {

@@ -32,6 +32,52 @@ function runCapture(command, args) {
   });
 }
 
+const expectedTmpfsMounts = new Map([
+  ["/var/lib/mysql", ["rw", "noexec", "nosuid", "size=512m"]],
+  ["/run/mysqld", ["rw", "noexec", "nosuid", "size=64m"]]
+]);
+
+function assertIsolatedTmpfsMounts(inspectOutput) {
+  let inspect;
+  try {
+    inspect = JSON.parse(inspectOutput);
+  } catch {
+    throw new Error("Isolated MariaDB container returned malformed Docker inspect output.");
+  }
+
+  const tmpfs = inspect && inspect.HostConfig && inspect.HostConfig.Tmpfs;
+  const mounts = inspect && inspect.Mounts;
+  if (!tmpfs || typeof tmpfs !== "object" || Array.isArray(tmpfs) ||
+    !Array.isArray(mounts) || Object.keys(tmpfs).length !== expectedTmpfsMounts.size) {
+    throw new Error("Isolated MariaDB container has an unsafe or unexpected mount configuration.");
+  }
+
+  for (const [destination, expectedOptions] of expectedTmpfsMounts) {
+    const options = tmpfs[destination];
+    if (typeof options !== "string") {
+      throw new Error("Isolated MariaDB container has an unsafe or unexpected mount configuration.");
+    }
+    const actualOptions = options.split(",");
+    if (actualOptions.length !== expectedOptions.length ||
+      expectedOptions.some((option) => !actualOptions.includes(option))) {
+      throw new Error("Isolated MariaDB container has an unsafe or unexpected mount configuration.");
+    }
+  }
+
+  const mountedDestinations = new Set();
+  for (const mount of mounts) {
+    if (!mount || typeof mount !== "object" || Array.isArray(mount) ||
+      mount.Type !== "tmpfs" || !expectedTmpfsMounts.has(mount.Destination) ||
+      mountedDestinations.has(mount.Destination)) {
+      throw new Error("Isolated MariaDB container has an unsafe or unexpected mount configuration.");
+    }
+    mountedDestinations.add(mount.Destination);
+  }
+  if (mounts.length > 0 && mountedDestinations.size !== expectedTmpfsMounts.size) {
+    throw new Error("Isolated MariaDB container has an unsafe or unexpected mount configuration.");
+  }
+}
+
 async function importSql(containerId, databaseName, dumpPath) {
   const child = spawn("docker", [
     "exec", "-i", containerId, "mariadb", "--user=root", "--database", databaseName
@@ -51,7 +97,8 @@ async function importSql(containerId, databaseName, dumpPath) {
 async function restoreSessionDatabaseSmoke({
   manifestPath,
   env = process.env,
-  runCommand = runCapture
+  runCommand = runCapture,
+  importDump = importSql
 } = {}) {
   if (!manifestPath) throw new Error("A verified backup manifest is required.");
   const databaseName = env.WPTECH_SESSION_DB_NAME || "wptech_portal_staging";
@@ -78,15 +125,10 @@ async function restoreSessionDatabaseSmoke({
       image
     ]);
 
-    const mounts = JSON.parse(await runCommand("docker", [
-      "inspect", "--format", "{{json .Mounts}}", containerId
-    ]));
-    if (!Array.isArray(mounts) ||
-      !mounts.some((mount) => mount.Type === "tmpfs" && mount.Destination === "/var/lib/mysql") ||
-      !mounts.some((mount) => mount.Type === "tmpfs" && mount.Destination === "/run/mysqld") ||
-      mounts.some((mount) => mount.Type !== "tmpfs")) {
-      throw new Error("Isolated MariaDB container unexpectedly uses a persistent volume.");
-    }
+    const inspectOutput = await runCommand("docker", [
+      "inspect", "--format", "{{json .}}", containerId
+    ]);
+    assertIsolatedTmpfsMounts(inspectOutput);
 
     stage = "wait_for_database";
     let ready = false;
@@ -102,7 +144,7 @@ async function restoreSessionDatabaseSmoke({
     if (!ready) throw new Error("Isolated MariaDB did not become ready.");
 
     stage = "restore_session_dump";
-    await importSql(containerId, databaseName, sqlDump.path);
+    await importDump(containerId, databaseName, sqlDump.path);
     stage = "verify_restored_sessions";
     const rowCountText = await runCommand("docker", [
       "exec", containerId, "mariadb", "--user=root", "--database", databaseName,
@@ -141,4 +183,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { restoreSessionDatabaseSmoke };
+module.exports = { assertIsolatedTmpfsMounts, restoreSessionDatabaseSmoke };

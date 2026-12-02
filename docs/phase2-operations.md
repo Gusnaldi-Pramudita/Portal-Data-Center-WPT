@@ -145,6 +145,8 @@ sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/restore-app-data.js
 
 For session DB restore, first confirm the MariaDB image is already available. The script starts a UUID-named disposable container with `--network none`, no published ports, and tmpfs-only data. It uses no staging volume/database. It reports only session row count, not session contents:
 
+Mount validation checks the exact `HostConfig.Tmpfs` destinations and options together with `.Mounts`. Docker may report the configured tmpfs in `HostConfig.Tmpfs` while leaving `.Mounts` empty; any volume or bind mount reported in `.Mounts` is rejected.
+
 ```bash
 sudo docker image inspect mariadb:11.4
 sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/restore-session-db-smoke.js \
