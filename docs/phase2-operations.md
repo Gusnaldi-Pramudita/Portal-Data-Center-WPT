@@ -161,6 +161,8 @@ Do not proceed to scheduling unless the manual backup, integrity verification, J
 
 Templates are in `ops/systemd/`. They run as root, use a root-owned reviewed checkout at `/opt/wptech-staging`, read the protected database option-file path from a root-only environment file, force the local Unix Docker socket, allow writes only in the managed backup/runtime paths, and use both `flock` and the script's exclusive lock. The timer never supplies `--prune-approved`.
 
+The service checks `/etc/wptech/backup-mariadb.cnf` with `ExecStartPre=/usr/bin/test -f` before starting the backup. A missing file or a path that does not resolve to a regular file fails this preflight, so the backup does not run. The backup script separately rejects symlinks and validates the protected file's contents.
+
 Do not install or enable the timer until all four prerequisites in section 4 have passed and the operator has approved daily scheduling:
 
 ```bash

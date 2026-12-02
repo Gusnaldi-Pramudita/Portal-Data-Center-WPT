@@ -2,7 +2,6 @@
 Description=WPTech staging backup
 Wants=docker.service
 After=docker.service
-ConditionPathIsRegular=/etc/wptech/backup-mariadb.cnf
 
 [Service]
 Type=oneshot
@@ -15,6 +14,7 @@ Environment=DOCKER_CONFIG=/run/wptech-staging-backup
 RuntimeDirectory=wptech-staging-backup
 RuntimeDirectoryMode=0700
 UMask=0077
+ExecStartPre=/usr/bin/test -f /etc/wptech/backup-mariadb.cnf
 ExecStartPre=/usr/bin/test -x /usr/local/bin/node
 ExecStart=/usr/bin/flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-backup.lock /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-staging.js
 TimeoutStartSec=30min
