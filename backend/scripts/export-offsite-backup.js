@@ -599,6 +599,7 @@ if (require.main === module) {
 module.exports = {
   OFFSITE_STATUS_FILENAME,
   OffsiteExportError,
+  buildUpdatedStatus,
   classifyCommandError,
   exportOffsiteBackup,
   getOffsiteFiles,

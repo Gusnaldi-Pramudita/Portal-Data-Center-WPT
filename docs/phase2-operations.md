@@ -268,6 +268,28 @@ For independent retrieval on the recovery workstation, fetch all three `<backup-
 
 Record these separately: encryption implemented; local mocked export test; remote upload/ciphertext retrieval verified (`wptech-staging-20261210T022217.701Z`); scheduled systemd run verified; remote decryption and isolated restore on recovery workstation verified. The last two remain **MANUAL VERIFICATION REQUIRED** until an operator records real evidence.
 
+### 7.4 Adopting a pre-existing verified remote snapshot
+
+If a snapshot was uploaded manually prior to `.offsite-status.json` tracking (for example `wptech-staging-20261210T022217.701Z`), `backup-offsite-staging.js` intentionally fails closed with `remote_already_exists` so it never overwrites an existing remote directory.
+
+**Least-risk recommendation:** Triggering a fresh local backup (`sudo systemctl start wptech-staging-backup.service`) followed by `sudo systemctl start wptech-staging-offsite-backup.service` (or waiting for the next `02:15` local backup window) is the lowest-risk path because it creates a new timestamped snapshot and completes full end-to-end ciphertext verification automatically.
+
+If you need to adopt the existing remote snapshot without waiting for a new local backup:
+
+1. On the **Windows recovery workstation** (where the three `.age` files were downloaded, decrypted with the private key, and verified), generate a SHA-256 checksum file for the three `.age` ciphertext files (format: `<sha256>  <filename>.age`, one per line) and transfer only that public checksum file (never the private key) to `/etc/wptech/adopted-20261210T022217.701Z-ciphertext.sha256` (`0600 root:root`).
+2. Run `adopt-offsite-backup.js` on Ubuntu (read-only against Google Drive; downloads and verifies all three `.age` files against the trusted checksum file before writing `.offsite-status.json`):
+
+```bash
+sudo env WPTECH_BACKUP_DIR=/var/backups/wptech/staging \
+  WPTECH_AGE_RECIPIENT_FILE=/etc/wptech/age-recipient.txt \
+  WPTECH_OFFSITE_REMOTE=wptech-gdrive:WPTech-Backups/staging \
+  RCLONE_CONFIG=/etc/wptech/rclone.conf \
+  /usr/local/bin/node /opt/wptech-staging/backend/scripts/adopt-offsite-backup.js \
+  --manifest /var/backups/wptech/staging/wptech-staging-20261210T022217.701Z-manifest.sha256 \
+  --checksum-file /etc/wptech/adopted-20261210T022217.701Z-ciphertext.sha256
+sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/offsite-backup-status.js
+```
+
 ## 8. Monitoring and alerting
 
 The safe local status probe is `backend/scripts/backup-status.js` (`wptech.backup.status`), and the read-only offsite status probe is `backend/scripts/offsite-backup-status.js` (`wptech.backup.offsite.status`). Both print one JSON object and do not display data, credentials, OAuth tokens, or SQL. `ops/zabbix/wptech-backup-userparameter.conf` defines both Zabbix Agent 2 keys, and `ops/zabbix/wptech-backup-status.sudoers.example` permits only those two root-owned Node scripts. See `ops/zabbix/zabbix-7.4-offsite-backup-guide.md` for Zabbix 7.4 item definitions, JSONPath preprocessing, trigger expressions, and recovery guidance. Review the exact release path and use `visudo -c` before installation. Do not expose a public metrics endpoint or alter the existing Telegram action automatically.
