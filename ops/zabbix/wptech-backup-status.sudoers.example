@@ -1,1 +1,2 @@
 zabbix ALL=(root) NOPASSWD: /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-status.js
+zabbix ALL=(root) NOPASSWD: /usr/local/bin/node /opt/wptech-staging/backend/scripts/offsite-backup-status.js

@@ -202,29 +202,75 @@ sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-status.js
 
 The free-space estimate is current only when measured. If disk is low, let the job fail closed, alert the operator, and increase/migrate storage through an approved plan. Do not delete the only known-good backup or use retention to conceal a capacity problem. Agree a reserve based on measured compressed growth and restore needs; the 1 GiB script reserve is a guardrail, not an SLA.
 
-## 7. Encrypted offsite export and retrieval
+## 7. Encrypted offsite export, scheduling, and retrieval
 
-Install and maintain `age` and `rclone` through the approved host package process. Configure an existing rclone remote in a protected file (mode `0600`) and set only `WPTECH_AGE_RECIPIENT`, `WPTECH_OFFSITE_REMOTE`, and `RCLONE_CONFIG` in an approved operator environment. Do not invent a provider or credentials. Create the age private identity on an offline/admin-controlled recovery workstation; put only the public recipient on staging. Never place the private key in Git or the scheduled staging environment.
+Install and maintain `age` (`/usr/local/bin/age` v1.4.0) and `rclone` (`/usr/bin/rclone`) through the approved host package process. Configure the Google Drive remote `wptech-gdrive:` in `/etc/wptech/rclone.conf` (mode `0600`, owner `root:root`) and place only the public age recipient in `/etc/wptech/age-recipient.txt` (owner `root:root`, mode `0600` or `0644`). Create the age private identity on the Windows recovery workstation; never store or copy the private key onto the Ubuntu staging host or into Git.
 
-After local verification and explicit approval for external transfer:
+### 7.1 Manual offsite export (existing verified baseline)
+
+Existing verified manual offsite snapshot: `wptech-staging-20261210T022217.701Z` (`offsite_ciphertext_retrieval_verified`).
+
+For manual export of a specific verified manifest:
 
 ```bash
-sudo env WPTECH_AGE_RECIPIENT='<public-age-recipient>' \
-  WPTECH_OFFSITE_REMOTE='<configured-remote>:wptech/staging' \
+sudo env WPTECH_AGE_RECIPIENT_FILE='/etc/wptech/age-recipient.txt' \
+  WPTECH_OFFSITE_REMOTE='wptech-gdrive:WPTech-Backups/staging' \
   RCLONE_CONFIG='/etc/wptech/rclone.conf' \
   /usr/local/bin/node /opt/wptech-staging/backend/scripts/export-offsite-backup.js \
   --manifest /var/backups/wptech/staging/<backup-id>-manifest.sha256
 ```
 
-Use a protected environment mechanism rather than a shell history entry for the real recipient/remote values. The placeholders above are not executable configuration. The script encrypts before upload, uses a unique backup-ID directory and immutable copy, retrieves each ciphertext, and verifies ciphertext SHA-256. It preserves plaintext local backups. A private identity is optional in the exporter; only use `WPTECH_AGE_IDENTITY_FILE` on an isolated recovery workstation to have the script decrypt its retrieved test copy and compare the plaintext hash. Do not store that identity on the staging host.
+The script encrypts all three artifacts (`-data.tar.gz`, `-session.sql.gz`, `-manifest.sha256`) using only the public recipient, uploads via `rclone copyto --immutable`, re-downloads each ciphertext to a temporary mode-`0700` directory, and verifies SHA-256. It records verification state in `/var/backups/wptech/staging/.offsite-status.json` (mode `0600`), recognizes already-verified remote snapshots on rerun, detects partial uploads without overwriting, and never deletes local or remote files.
 
-For independent retrieval on the recovery workstation, fetch all three `<backup-id>-{data.tar.gz,session.sql.gz,manifest.sha256}.age` objects with `rclone copyto` into a new mode-`0700` directory. Decrypt each with `age --decrypt --identity /secure/path/age-identity.txt --output <new-file> <ciphertext-file>`; the private-key bytes never go in arguments. Then run `verify-backup.js`, `restore-app-data.js` into a new isolated target, and `restore-session-db-smoke.js` with the decrypted manifest. Keep ciphertext and original local backup until validation and approval complete. Never overwrite remote objects or delete remote/local files as cleanup.
+### 7.2 Automated offsite systemd scheduler
 
-Record these separately: encryption implemented; local mocked export test; remote upload verified; remote retrieval verified; remote decryption verified; isolated restore from retrieved copy verified. The last four remain **NOT VERIFIED** until an operator records real evidence.
+Templates are in `ops/systemd/` (`wptech-staging-offsite-backup.service`, `wptech-staging-offsite-backup.timer`, `staging-offsite-backup.env.example`).
+
+- **Runner:** `/opt/wptech-staging/backend/scripts/backup-offsite-staging.js` dynamically selects the newest verified local manifest, rejects invalid/malformed/stale (`> 26h`) sets, defers if `.backup.lock` is active, acquires `.offsite-backup.lock`, and rejects `WPTECH_AGE_IDENTITY_FILE` if set.
+- **Sandboxing:** Runs as `root` with `ProtectSystem=strict`, `NoNewPrivileges=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `ProtectHome=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, and `ReadWritePaths=/var/backups/wptech/staging /run/lock /etc/wptech/rclone.conf` (allowing `rclone` to persist refreshed OAuth access tokens). No Docker socket access is granted.
+- **Schedule & Timezone:** `wptech-staging-backup.timer` fires at `02:15:00` (`RandomizedDelaySec=15min`, `TimeoutStartSec=30min`). `wptech-staging-offsite-backup.timer` fires at `03:30:00` (`RandomizedDelaySec=10min`, `Persistent=true`). Both use the host's local systemd timezone (`timedatectl` — verify e.g. `Asia/Jakarta` WIB UTC+7 or `UTC` before enabling).
+
+Install, verify syntax, and run a manual first execution **before** enabling the timer:
+
+```bash
+sudo timedatectl
+sudo install -d -o root -g root -m 0700 /etc/wptech
+sudo install -o root -g root -m 0600 /opt/wptech-staging/ops/systemd/staging-offsite-backup.env.example /etc/wptech/staging-offsite-backup.env
+sudo install -o root -g root -m 0644 /opt/wptech-staging/ops/systemd/wptech-staging-offsite-backup.service /etc/systemd/system/wptech-staging-offsite-backup.service
+sudo install -o root -g root -m 0644 /opt/wptech-staging/ops/systemd/wptech-staging-offsite-backup.timer /etc/systemd/system/wptech-staging-offsite-backup.timer
+sudo systemd-analyze verify /etc/systemd/system/wptech-staging-offsite-backup.service /etc/systemd/system/wptech-staging-offsite-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl start wptech-staging-offsite-backup.service
+sudo systemctl status wptech-staging-offsite-backup.service --no-pager
+sudo journalctl -u wptech-staging-offsite-backup.service --since today --no-pager
+sudo /usr/local/bin/node /opt/wptech-staging/backend/scripts/offsite-backup-status.js
+```
+
+Only after the manual run succeeds and `offsite-backup-status.js` reports `status: "ok"`:
+
+```bash
+sudo systemctl enable --now wptech-staging-offsite-backup.timer
+systemctl list-timers wptech-staging-offsite-backup.timer --no-pager
+```
+
+Idempotent rollback (pause/remove offsite scheduling without affecting local backups):
+
+```bash
+sudo systemctl disable --now wptech-staging-offsite-backup.timer || true
+sudo systemctl stop wptech-staging-offsite-backup.service || true
+sudo rm -f /etc/systemd/system/wptech-staging-offsite-backup.timer /etc/systemd/system/wptech-staging-offsite-backup.service
+sudo systemctl daemon-reload
+```
+
+### 7.3 Independent retrieval on the Windows recovery workstation
+
+For independent retrieval on the recovery workstation, fetch all three `<backup-id>-{data.tar.gz,session.sql.gz,manifest.sha256}.age` objects from `wptech-gdrive:WPTech-Backups/staging/<backup-id>/` with `rclone copyto` into a new restricted directory. Decrypt each with `age --decrypt --identity <path-to-age-identity.txt> --output <new-file> <ciphertext-file>`. Then run `verify-backup.js`, `restore-app-data.js` into a new isolated target, and `restore-session-db-smoke.js` with the decrypted manifest. Keep ciphertext and original local backup until validation and approval complete. Never overwrite remote objects or delete remote/local files as cleanup.
+
+Record these separately: encryption implemented; local mocked export test; remote upload/ciphertext retrieval verified (`wptech-staging-20261210T022217.701Z`); scheduled systemd run verified; remote decryption and isolated restore on recovery workstation verified. The last two remain **MANUAL VERIFICATION REQUIRED** until an operator records real evidence.
 
 ## 8. Monitoring and alerting
 
-The safe local status probe is `backend/scripts/backup-status.js`. It prints one JSON object with status, age, whether the latest valid snapshot verified, newer unverified candidate count, and free bytes; it does not display data, credentials, or SQL. `ops/zabbix/wptech-backup-userparameter.conf` is a Zabbix Agent example, and `wptech-backup-status.sudoers.example` permits only that root-owned Node script. Review the exact release path and use `visudo -c` before installation. Do not expose a public metrics endpoint.
+The safe local status probe is `backend/scripts/backup-status.js` (`wptech.backup.status`), and the read-only offsite status probe is `backend/scripts/offsite-backup-status.js` (`wptech.backup.offsite.status`). Both print one JSON object and do not display data, credentials, OAuth tokens, or SQL. `ops/zabbix/wptech-backup-userparameter.conf` defines both Zabbix Agent 2 keys, and `ops/zabbix/wptech-backup-status.sudoers.example` permits only those two root-owned Node scripts. See `ops/zabbix/zabbix-7.4-offsite-backup-guide.md` for Zabbix 7.4 item definitions, JSONPath preprocessing, trigger expressions, and recovery guidance. Review the exact release path and use `visudo -c` before installation. Do not expose a public metrics endpoint or alter the existing Telegram action automatically.
 
 After confirming the installed agent's include directory, install the examples and validate them before restarting the agent:
 
@@ -233,6 +279,7 @@ sudo install -o root -g root -m 0644 /opt/wptech-staging/ops/zabbix/wptech-backu
 sudo install -o root -g root -m 0440 /opt/wptech-staging/ops/zabbix/wptech-backup-status.sudoers.example /etc/sudoers.d/wptech-backup-status
 sudo visudo -c
 sudo -u zabbix /usr/bin/sudo -n /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-status.js
+sudo -u zabbix /usr/bin/sudo -n /usr/local/bin/node /opt/wptech-staging/backend/scripts/offsite-backup-status.js
 ```
 
 Only after explicit monitoring-change approval, restart the correct existing agent service and request `wptech.backup.status` using the host's approved Zabbix test path. Confirm the JSON item and deliver a non-production test alert; restore the prior agent config if validation or the alert fails. Do not use the example path/service name without checking the installed agent version.
@@ -263,7 +310,8 @@ No credential is rotated by this repository work. Prior database password values
 | SMTP OAuth credentials | No evidence of exposure in this context | Rotate at provider if audit finds exposure; staging remains SMTP-disabled |
 | NPM administration credential | No evidence of exposure in this context | Rotate through NPM's approved administrative workflow |
 | Git deploy key | No evidence of exposure in this context | Rotate/revoke only after verifying all deploy consumers |
-| Age private decryption key | No evidence of exposure in this context | If suspected compromised, create a new keypair/recipient and plan re-encryption of retained backups |
+| Google Drive OAuth refresh token (`/etc/wptech/rclone.conf`) | High operational risk (expiry/revocation) | Stored root-only `0600`; if Google Cloud OAuth consent is in "Testing" mode, refresh tokens expire every 7 days. Move app to "In production" or monitor `oauth_token_expired` and reconnect via `rclone config reconnect` |
+| Age private decryption key | No evidence of exposure in this context | Stored only on Windows recovery workstation; if suspected compromised, create a new keypair/recipient and plan re-encryption of retained backups |
 
 Controlled order: (1) inventory dependent services and approved rollback owners; (2) create/verify a fresh encrypted and isolated backup; (3) create a new least-privilege DB backup account and prove a dump, then update the protected option file and revoke the old account after validation; (4) rotate the application DB account/secret, update the approved secret store, restart only after change approval, verify sessions and health, then revoke the old account; (5) rotate `SESSION_SECRET` in a planned window, expecting all sessions to be invalidated and saved encrypted SMTP settings to need re-entry; (6) rotate provider OAuth/NPM/deploy credentials only with their owners; (7) if the age key is compromised, publish a new recipient, verify new exports and recovery, then handle old ciphertext through an approved incident plan.
 

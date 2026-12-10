@@ -1,0 +1,31 @@
+[Unit]
+Description=WPTech staging encrypted offsite backup
+Wants=network-online.target
+After=network-online.target wptech-staging-backup.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/wptech-staging
+EnvironmentFile=/etc/wptech/staging-offsite-backup.env
+UMask=0077
+ExecStartPre=/usr/bin/test -f /etc/wptech/rclone.conf
+ExecStartPre=/usr/bin/test -f /etc/wptech/age-recipient.txt
+ExecStartPre=/usr/bin/test -x /usr/local/bin/node
+ExecStartPre=/usr/bin/test -x /usr/local/bin/age
+ExecStartPre=/usr/bin/test -x /usr/bin/rclone
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-offsite-backup.lock /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-offsite-staging.js
+TimeoutStartSec=45min
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/backups/wptech/staging /run/lock /etc/wptech/rclone.conf
