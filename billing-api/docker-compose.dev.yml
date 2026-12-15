@@ -14,7 +14,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      billing-mariadb:
+      billing-mysql:
         condition: service_healthy
       mailpit:
         condition: service_started
@@ -32,30 +32,32 @@ services:
     environment:
       APP_KEY: ${APP_KEY:-base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
     depends_on:
-      billing-mariadb:
+      billing-mysql:
         condition: service_healthy
       mailpit:
         condition: service_started
     volumes:
       - billing_dev_storage:/var/www/html/storage/app/private/billing
 
-  billing-mariadb:
-    image: mariadb:11.4
-    container_name: wptech-billing-mariadb-dev
+  billing-mysql:
+    image: mysql:8.4
+    container_name: wptech-billing-mysql-dev
     environment:
-      MARIADB_DATABASE: wptech_billing_dev
-      MARIADB_USER: wptech_billing
-      MARIADB_PASSWORD: CHANGE_ME_DEV_PASSWORD
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MYSQL_DATABASE: wptech_billing_dev
+      MYSQL_USER: wptech_billing
+      MYSQL_PASSWORD: CHANGE_ME_DEV_PASSWORD
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
     ports:
       - "127.0.0.1:3307:3306"
     volumes:
       - billing_dev_db:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/conf.d/wptech.cnf:ro
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 6
+      start_period: 25s
 
   mailpit:
     image: axllent/mailpit:latest

@@ -1,6 +1,6 @@
 # WPTech Billing API (`billing-api/`)
 
-Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billing WPTech Data Center Portal. Service ini berjalan berdampingan secara inkremental dengan backend Express operasional (`wptech-backend-staging`) dan menggunakan database terpisah `wptech_billing_staging` pada container `wptech-mariadb`.
+Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billing WPTech Data Center Portal. Service ini berjalan berdampingan secara inkremental dengan backend Express operasional (`wptech-backend-staging`) dan menggunakan database target **Oracle MySQL 8.4 LTS** terpisah (`wptech-mysql-staging`, database `wptech_billing_staging`).
 
 ## 1. Arsitektur & Hardening Staging
 
@@ -17,8 +17,8 @@ Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billi
 
 ## 3. Prasyarat & Langkah Deployment Staging (Oleh Operator)
 
-1. Buat database `wptech_billing_staging` dan user MariaDB khusus dengan hak akses terbatas hanya pada `wptech_billing_staging.*`.
-2. Simpan konfigurasi sensitif di file root-only `/etc/wptech/billing-staging.env` (`0600 root:root`, berisi `BILLING_APP_KEY`, `BILLING_APP_URL`, `BILLING_DB_USER`, `BILLING_DB_PASSWORD`, dan `MAIL_MAILER=log`). Jangan simpan rahasia di Git atau Compose.
+1. Jalankan service terisolasi `docker-compose.mysql.staging.yml` (`wptech-mysql-staging`, volume `wptech_mysql_staging_data`, tanpa port publik 3306) hingga status `healthy`, lalu buat user backup *least-privilege* khusus `wptech_billing_staging.*`.
+2. Simpan konfigurasi sensitif di file root-only `/etc/wptech/billing-staging.env` (`0600 root:root`, berisi `BILLING_APP_KEY`, `BILLING_APP_URL`, `BILLING_DB_USER`, `BILLING_DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, dan `MAIL_MAILER=log`). Jangan simpan rahasia di Git atau Compose.
 3. Validasi Compose, build image, dan jalankan container staging menggunakan `docker compose --env-file /etc/wptech/billing-staging.env -f docker-compose.staging.yml`.
 4. Jalankan migrasi secara eksplisit dan terkontrol (`php artisan migrate --force` pada container `wptech-billing-staging`), lalu verifikasi healthcheck sebelum menambahkan rute `/api/billing` di Nginx Proxy Manager.
 

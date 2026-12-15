@@ -5,8 +5,8 @@ x-billing-common-env: &billing-common-env
   APP_DEBUG: "false"
   APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
   APP_URL: ${BILLING_APP_URL:?Set BILLING_APP_URL for staging}
-  DB_CONNECTION: mariadb
-  DB_HOST: wptech-mariadb
+  DB_CONNECTION: mysql
+  DB_HOST: wptech-mysql-staging
   DB_PORT: 3306
   DB_DATABASE: wptech_billing_staging
   DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}

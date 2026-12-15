@@ -20,7 +20,7 @@ umask 077
 config_file="$(mktemp /tmp/wptech-billing-backup-XXXXXX.cnf)"
 trap 'rm -f "$config_file"' EXIT
 cat > "$config_file"
-mariadb-dump --defaults-extra-file="$config_file" --single-transaction --skip-lock-tables --quick --routines --triggers --no-tablespaces "$1"`;
+mysqldump --defaults-extra-file="$config_file" --single-transaction --skip-lock-tables --quick --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$1"`;
 
 function log(level, event, details = {}) {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details })}\n`);
@@ -30,17 +30,17 @@ function readBillingBackupConfig(env = process.env) {
   const config = {
     backupDir: path.resolve(env.WPTECH_BILLING_BACKUP_DIR || "/var/backups/wptech/staging-billing"),
     pdfVolume: env.WPTECH_BILLING_PDF_VOLUME || "wptech_billing_staging_pdfs",
-    mariadbContainer: env.WPTECH_MARIADB_CONTAINER || "wptech-mariadb",
+    mysqlContainer: env.WPTECH_MYSQL_CONTAINER || "wptech-mysql-staging",
     billingDbName: env.WPTECH_BILLING_DB_NAME || "wptech_billing_staging",
     mysqlCnf: env.WPTECH_BILLING_MYSQL_CNF ? path.resolve(env.WPTECH_BILLING_MYSQL_CNF) : undefined,
     helperImage: env.WPTECH_BACKUP_HELPER_IMAGE || "busybox:1.36.1",
     minFreeBytes: Number(env.WPTECH_MIN_FREE_BYTES || 1024 * 1024 * 1024)
   };
   if (!config.mysqlCnf) {
-    throw new Error("WPTECH_BILLING_MYSQL_CNF must point to a protected MariaDB option file.");
+    throw new Error("WPTECH_BILLING_MYSQL_CNF must point to a protected MySQL option file.");
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(config.pdfVolume) ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(config.mariadbContainer) ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(config.mysqlContainer) ||
     !/^[A-Za-z0-9_]+$/.test(config.billingDbName) ||
     !/^[A-Za-z0-9./:_-]+$/.test(config.helperImage)) {
     throw new Error("A Docker or billing database identifier contains unsupported characters.");
@@ -70,10 +70,10 @@ async function runBillingBackup(options = {}) {
       throw new Error("Staging billing PDF volume was not found.");
     }
     const isRunning = await runCapture("docker", [
-      "container", "inspect", "--format", "{{.State.Running}}", config.mariadbContainer
+      "container", "inspect", "--format", "{{.State.Running}}", config.mysqlContainer
     ]);
     if (isRunning !== "true") {
-      throw new Error("Staging MariaDB container is not running.");
+      throw new Error("Staging MySQL container is not running.");
     }
     await ensureFreeSpace(config.backupDir, 64 * 1024 * 1024, config.minFreeBytes);
 
@@ -92,7 +92,7 @@ async function runBillingBackup(options = {}) {
     await verifyGzipFile(`${pdfArchive}.partial`);
 
     await runToFile("docker", [
-      "exec", "-i", config.mariadbContainer, "sh", "-c", BILLING_DUMP_COMMAND, "sh", config.billingDbName
+      "exec", "-i", config.mysqlContainer, "sh", "-c", BILLING_DUMP_COMMAND, "sh", config.billingDbName
     ], `${dbDump}.partial`, mysqlOptionFile, true);
     createdPaths.push(`${dbDump}.partial`);
     await verifyGzipFile(`${dbDump}.partial`);
@@ -119,6 +119,7 @@ async function runBillingBackup(options = {}) {
     verified = true;
     log("info", "billing_backup_verified", {
       backupId,
+      engine: "mysql-8.4",
       files: [path.basename(pdfArchive), path.basename(dbDump), path.basename(manifestPath)]
     });
     return { backupId, manifestPath };

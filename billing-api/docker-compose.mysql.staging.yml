@@ -1,0 +1,52 @@
+name: wptech-mysql-staging
+
+services:
+  wptech-mysql-staging:
+    image: mysql:8.4
+    container_name: wptech-mysql-staging
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD for staging}
+      MYSQL_DATABASE: wptech_billing_staging
+      MYSQL_USER: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
+      MYSQL_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
+    volumes:
+      - wptech_mysql_staging_data:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/conf.d/wptech.cnf:ro
+    networks:
+      - wptech_db_network
+    expose:
+      - "3306"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+networks:
+  wptech_db_network:
+    external: true
+
+volumes:
+  wptech_mysql_staging_data:
+    name: wptech_mysql_staging_data

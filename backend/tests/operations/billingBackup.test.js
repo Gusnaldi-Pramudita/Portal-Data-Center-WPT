@@ -22,21 +22,22 @@ afterEach(async () => {
   }
 });
 
-test("billing backup config validates identifiers and requires option file", () => {
+test("billing backup config validates MySQL identifiers and requires option file", () => {
   assert.throws(() => readBillingBackupConfig({}), /WPTECH_BILLING_MYSQL_CNF/);
   assert.throws(() => readBillingBackupConfig({
-    WPTECH_BILLING_MYSQL_CNF: "/etc/wptech/billing-backup-mariadb.cnf",
+    WPTECH_BILLING_MYSQL_CNF: "/etc/wptech/billing-backup-mysql.cnf",
     WPTECH_BILLING_DB_NAME: "bad-db;drop"
   }), /unsupported characters/);
 
   const cfg = readBillingBackupConfig({
-    WPTECH_BILLING_MYSQL_CNF: "/etc/wptech/billing-backup-mariadb.cnf"
+    WPTECH_BILLING_MYSQL_CNF: "/etc/wptech/billing-backup-mysql.cnf"
   });
   assert.equal(cfg.billingDbName, "wptech_billing_staging");
+  assert.equal(cfg.mysqlContainer, "wptech-mysql-staging");
   assert.equal(cfg.pdfVolume, "wptech_billing_staging_pdfs");
 });
 
-test("billing manifest verification and isolated restore smoke test validate checksums and tmpfs isolation", async () => {
+test("billing manifest verification and isolated MySQL 8.4 restore smoke test validate checksums and tmpfs isolation", async () => {
   const dir = await makeTempDir();
   const id = "wptech-billing-staging-20261215T030000.000Z";
   const pdfPath = path.join(dir, `${id}-pdfs.tar.gz`);
@@ -62,11 +63,13 @@ test("billing manifest verification and isolated restore smoke test validate che
     Mounts: []
   });
 
+  const calls = [];
   const result = await restoreBillingDatabaseSmoke({
     manifestPath,
     runCommand: async (_cmd, args) => {
-      if (args[0] === "image") return "sha256:mariadb";
-      if (args[0] === "run") return "billing-restore-cid";
+      calls.push(args);
+      if (args[0] === "image") return "sha256:mysql84";
+      if (args[0] === "run") return "billing-mysql-restore-cid";
       if (args[0] === "inspect") return inspectJson;
       if (args[0] === "exec" && args.includes("SELECT DATABASE()")) return "wptech_billing_staging";
       if (args[0] === "exec" && args.includes("SELECT COUNT(*) FROM `invoices`")) return "5";
@@ -76,5 +79,8 @@ test("billing manifest verification and isolated restore smoke test validate che
     importDump: async () => {}
   });
 
+  const runArgs = calls.find((a) => a[0] === "run");
+  assert.ok(runArgs.includes("mysql:8.4"));
+  assert.ok(runArgs.includes("MYSQL_ALLOW_EMPTY_ROOT_PASSWORD=1"));
   assert.deepEqual(result, { backupId: id, restoredInvoiceRows: 5 });
 });
