@@ -1,0 +1,94 @@
+name: wptech-billing-staging
+
+services:
+  wptech-billing-staging:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: wptech-billing-api:staging
+    container_name: wptech-billing-staging
+    environment:
+      APP_ENV: staging
+      APP_DEBUG: "false"
+      APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
+      APP_URL: ${BILLING_APP_URL:?Set BILLING_APP_URL for staging}
+      DB_CONNECTION: mariadb
+      DB_HOST: wptech-mariadb
+      DB_PORT: 3306
+      DB_DATABASE: wptech_billing_staging
+      DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
+      DB_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "true"
+      QUEUE_CONNECTION: database
+      MAIL_MAILER: log
+      BILLING_TAX_RATE_PERCENT: ${BILLING_TAX_RATE_PERCENT:-11}
+      BILLING_DEFAULT_DUE_DAYS: ${BILLING_DEFAULT_DUE_DAYS:-14}
+    volumes:
+      - wptech_billing_staging_pdfs:/var/www/html/storage/app/private/billing
+    networks:
+      - wptech_db_network
+      - wptech_proxy_network
+    expose:
+      - "8000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/www/html/storage/framework:rw,noexec,nosuid,size=64m
+      - /var/www/html/storage/logs:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  wptech-billing-worker-staging:
+    image: wptech-billing-api:staging
+    container_name: wptech-billing-worker-staging
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--backoff=60,300,900"]
+    environment:
+      APP_ENV: staging
+      APP_DEBUG: "false"
+      APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
+      DB_CONNECTION: mariadb
+      DB_HOST: wptech-mariadb
+      DB_PORT: 3306
+      DB_DATABASE: wptech_billing_staging
+      DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
+      DB_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
+      QUEUE_CONNECTION: database
+      MAIL_MAILER: log
+    volumes:
+      - wptech_billing_staging_pdfs:/var/www/html/storage/app/private/billing
+    networks:
+      - wptech_db_network
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/www/html/storage/framework:rw,noexec,nosuid,size=64m
+      - /var/www/html/storage/logs:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+networks:
+  wptech_db_network:
+    external: true
+  wptech_proxy_network:
+    external: true
+
+volumes:
+  wptech_billing_staging_pdfs:
+    name: wptech_billing_staging_pdfs
