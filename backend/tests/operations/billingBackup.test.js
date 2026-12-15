@@ -14,9 +14,12 @@ const {
   waitForMySqlReady
 } = require("../../scripts/restore-billing-smoke");
 const {
+  DEFAULT_NEXTCLOUD_BILLING_REMOTE,
   exportBillingOffsite,
   validateRemoteTarget
 } = require("../../scripts/export-billing-offsite");
+const { runScheduledBillingOffsiteBackup } = require("../../scripts/backup-billing-offsite-staging");
+const { getBillingOffsiteStatus } = require("../../scripts/billing-offsite-status");
 
 const tempDirs = [];
 const hasTar = spawnSync("tar", ["--version"], { stdio: "ignore" }).status === 0;
@@ -131,9 +134,10 @@ test("billing MySQL restore reports startup diagnostics when container exits ear
   );
 });
 
-test("billing offsite export rejects --no-check-certificate and encrypts/verifies GDrive + Nextcloud backups", async () => {
+test("billing offsite export fails closed until TLS is verified, rejects --no-check-certificate, and exports to Nextcloud only", async () => {
+  assert.equal(DEFAULT_NEXTCLOUD_BILLING_REMOTE, "wptech-cloud:WPTech-Portal/Backups/staging-billing");
   assert.throws(
-    () => validateRemoteTarget("wptech-cloud:WPTech-Portal/Backups --no-check-certificate", "WPTECH_NEXTCLOUD_OFFSITE_REMOTE"),
+    () => validateRemoteTarget("wptech-cloud:WPTech-Portal/Backups --no-check-certificate", "WPTECH_BILLING_OFFSITE_REMOTE"),
     /never disable TLS certificate verification/
   );
 
@@ -142,7 +146,24 @@ test("billing offsite export rejects --no-check-certificate and encrypts/verifie
   const recipientFile = path.join(dir, "age-recipient.txt");
   const rcloneConf = path.join(dir, "rclone.conf");
   await fs.writeFile(recipientFile, `${TEST_RECIPIENT}\n`, { mode: 0o600 });
-  await fs.writeFile(rcloneConf, "[wptech-gdrive]\ntype=drive\n[wptech-cloud]\ntype=webdav\n", { mode: 0o600 });
+  await fs.writeFile(rcloneConf, "[wptech-cloud]\ntype=webdav\n", { mode: 0o600 });
+
+  // Fail closed when WPTECH_NEXTCLOUD_OFFSITE_ENABLED is false
+  await assert.rejects(
+    runScheduledBillingOffsiteBackup({
+      env: {
+        WPTECH_BILLING_BACKUP_DIR: dir,
+        WPTECH_AGE_RECIPIENT_FILE: recipientFile,
+        RCLONE_CONFIG: rcloneConf,
+        WPTECH_NEXTCLOUD_OFFSITE_ENABLED: "false"
+      }
+    }),
+    (err) => err.category === "tls_verification_required"
+  );
+
+  const blockedStatus = await getBillingOffsiteStatus({ directory: dir });
+  assert.equal(blockedStatus.status, "critical");
+  assert.equal(blockedStatus.errorCategory, "tls_verification_required");
 
   const remoteObjects = new Map();
   const runCommand = async (cmd, args) => {
@@ -167,9 +188,7 @@ test("billing offsite export rejects --no-check-certificate and encrypts/verifie
     env: {
       WPTECH_AGE_RECIPIENT_FILE: recipientFile,
       RCLONE_CONFIG: rcloneConf,
-      WPTECH_BILLING_OFFSITE_REMOTE: "wptech-gdrive:WPTech-Backups/staging-billing",
       WPTECH_NEXTCLOUD_OFFSITE_ENABLED: "true",
-      WPTECH_NEXTCLOUD_OFFSITE_REMOTE: "wptech-cloud:WPTech-Portal/Backups/staging-billing",
       WPTECH_OFFSITE_RETRY_DELAY_MS: "1"
     },
     runCommand,
@@ -177,8 +196,16 @@ test("billing offsite export rejects --no-check-certificate and encrypts/verifie
   });
 
   assert.equal(result.backupId, id);
-  assert.equal(result.destinations.length, 2);
-  assert.equal(remoteObjects.size, 6);
+  assert.equal(result.destination, `wptech-cloud:WPTech-Portal/Backups/staging-billing/${id}`);
+  assert.equal(remoteObjects.size, 3);
+
+  const okStatus = await getBillingOffsiteStatus({
+    directory: dir,
+    now: Date.parse("2026-12-15T04:00:00.000Z")
+  });
+  assert.equal(okStatus.status, "ok");
+  assert.equal(okStatus.latestOffsiteBackupId, id);
+  assert.equal(okStatus.latestLocalCoveredByOffsite, true);
 });
 
 test("waitForMySqlReady requires TCP readiness and skips temporary socket-only init server", async () => {

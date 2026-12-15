@@ -1,0 +1,32 @@
+[Unit]
+Description=WPTech staging MySQL billing and private PDF backup
+Wants=docker.service
+After=docker.service wptech-staging-backup.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/wptech-staging
+EnvironmentFile=/etc/wptech/staging-billing-backup.env
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+Environment=DOCKER_CONFIG=/run/wptech-staging-billing-backup
+RuntimeDirectory=wptech-staging-billing-backup
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/bin/test -f /etc/wptech/billing-backup-mysql.cnf
+ExecStartPre=/usr/bin/test -x /usr/local/bin/node
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-billing-backup.lock /usr/local/bin/node /opt/wptech-staging/backend/scripts/backup-billing-staging.js
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/backups/wptech/staging-billing /run/lock /run/wptech-staging-billing-backup

@@ -38,6 +38,9 @@ function log(level, event, details = {}) {
 
 function classifyCommandError(command, stderr = "", args = []) {
   const text = String(stderr || "").toLowerCase();
+  if (/(x509:|certificate signed by unknown authority|certificate has expired|tls: failed to verify certificate|certificate verify failed)/i.test(text)) {
+    return "tls_certificate_error";
+  }
   if (/(invalid_grant|token has been expired|token expired|expired or revoked|couldn't fetch token|unauthorized_client|401 unauthorized)/i.test(text)) {
     return "oauth_token_expired";
   }
@@ -59,6 +62,9 @@ function classifyCommandError(command, stderr = "", args = []) {
 function validateOffsiteConfig(env = process.env) {
   const recipient = (env.WPTECH_AGE_RECIPIENT || "").trim();
   const remote = (env.WPTECH_OFFSITE_REMOTE || "").trim();
+  if (/--no-check-cert(ificate)?/i.test(remote)) {
+    throw new OffsiteExportError("config_invalid", "WPTECH_OFFSITE_REMOTE must never disable TLS certificate verification.");
+  }
   if (/AGE-SECRET-KEY-/i.test(recipient)) {
     throw new OffsiteExportError("config_invalid", "WPTECH_AGE_RECIPIENT must be a public recipient, never a private identity.");
   }

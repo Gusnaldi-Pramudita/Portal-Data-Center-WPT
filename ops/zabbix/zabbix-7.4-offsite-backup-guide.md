@@ -10,7 +10,7 @@ Agent: Zabbix Agent 2 (`zabbix_agent2`)
 
 - **Name:** `WPTech Staging Offsite Backup Raw Status`
 - **Type:** `Zabbix agent`
-- **Key:** `wptech.backup.offsite.status`
+- **Key:** `wptech.backup.offsite.status` (Phase 2 staging) dan `wptech.billing.offsite.status` (Phase 3 MySQL billing + PDF)
 - **Type of information:** `Text`
 - **Update interval:** `15m` (atau `1h`; skrip bersifat read-only dan ringan)
 - **History:** `7d`
@@ -76,8 +76,8 @@ Buat *Dependent items* dengan master item `wptech.backup.offsite.status`:
 
 ## 4. Recovery Guidance per Error Category
 
-- `oauth_token_expired`: Refresh token Google Drive `wptech-gdrive:` expired/revoked. Jalankan `sudo rclone config reconnect wptech-gdrive: --config /etc/wptech/rclone.conf` di workstation/sesi terotorisasi, pastikan permission tetap `0600 root:root`, lalu jalankan ulang `wptech-staging-offsite-backup.service`.
-- `remote_partial_upload`: Folder `<backupId>` di Google Drive berisi artefak tidak lengkap. Periksa isi folder `wptech-gdrive:WPTech-Backups/staging/<backupId>` dengan `sudo rclone lsf --config /etc/wptech/rclone.conf wptech-gdrive:WPTech-Backups/staging/<backupId>`. Jangan menimpa secara paksa; verifikasi atau pindahkan folder parsial secara manual setelah audit, lalu jalankan ulang service.
+- `tls_verification_required` / `tls_certificate_error`: Transfer Nextcloud (`wptech-cloud:`) ditolak secara *fail-closed* karena rantai sertifikat TLS `https://cloud.wpt.net.id` belum valid atau gagal diverifikasi. Perbaiki rantai sertifikat TLS di Nextcloud/TrueNAS, verifikasi dengan `rclone lsf --config /etc/wptech/rclone.conf wptech-cloud:WPTech-Portal`, lalu aktifkan `WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true`.
+- `remote_partial_upload`: Folder `<backupId>` di Nextcloud berisi artefak tidak lengkap. Periksa isi folder `wptech-cloud:WPTech-Portal/Backups/.../<backupId>` dengan `sudo rclone lsf --config /etc/wptech/rclone.conf ...`. Jangan menimpa secara paksa; verifikasi atau pindahkan folder parsial secara manual setelah audit, lalu jalankan ulang service.
 - `checksum_mismatch`: SHA-256 ciphertext yang diunduh ulang tidak cocok dengan file lokal. Periksa stabilitas jaringan/integritas file, inspeksi folder remote, dan lakukan ekspor ulang pada snapshot terverifikasi berikutnya.
 - `stale_local_backup` / `invalid_local_backup` / `no_verified_local_backup`: Periksa status `wptech-staging-backup.service` dan `wptech.backup.status`. Perbaiki backup lokal terlebih dahulu sebelum menjalankan ekspor offsite.
 - `local_backup_in_progress`: Backup lokal masih berjalan saat offsite dimulai. Tunggu backup lokal selesai, lalu jalankan `sudo systemctl start wptech-staging-offsite-backup.service`.

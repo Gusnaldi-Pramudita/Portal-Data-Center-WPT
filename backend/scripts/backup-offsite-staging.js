@@ -185,9 +185,22 @@ async function runScheduledOffsiteBackup({
     );
   }
 
-  await resolveOffsiteConfig(env);
+  const offsiteConfig = await resolveOffsiteConfig(env);
   const backupDir = await ensurePrivateDirectory(env.WPTECH_BACKUP_DIR || "/var/backups/wptech/staging");
   const maxAgeSeconds = Number(env.WPTECH_BACKUP_MAX_AGE_SECONDS || DEFAULT_MAX_LOCAL_AGE_SECONDS);
+
+  if (offsiteConfig.remote.startsWith("wptech-cloud:") &&
+    String(env.WPTECH_NEXTCLOUD_OFFSITE_ENABLED || "false").toLowerCase() !== "true") {
+    await recordOffsiteFailureState(backupDir, {
+      backupId: null,
+      category: "tls_verification_required",
+      partialUpload: false
+    });
+    throw new OffsiteExportError(
+      "tls_verification_required",
+      "Nextcloud offsite transfer is disabled until the TLS certificate chain is verified (set WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true after TLS validation)."
+    );
+  }
 
   const releaseLock = await acquireOffsiteLock(backupDir);
   let operationError;

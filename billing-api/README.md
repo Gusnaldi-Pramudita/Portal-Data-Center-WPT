@@ -26,7 +26,7 @@ Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billi
 
 Database `wptech_billing_staging` dan volume `wptech_billing_staging_pdfs` **tidak** otomatis tercakup oleh timer backup Phase 2 eksisting. Gunakan skrip khusus:
 - Backup lokal: `backend/scripts/backup-billing-staging.js` (memerlukan `/etc/wptech/billing-backup-mysql.cnf` mode `0600 root:root`).
-- Ekspor offsite terenkripsi (`age` + `rclone`): `backend/scripts/export-billing-offsite.js --manifest <manifest>` ke `wptech-gdrive:WPTech-Backups/staging-billing` dan (jika `WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true` setelah TLS Nextcloud valid) ke `wptech-cloud:WPTech-Portal/Backups/staging-billing`.
+- Ekspor offsite terenkripsi (`age` + `rclone`): `backend/scripts/export-billing-offsite.js --manifest <manifest>` (atau terjadwal via `backup-billing-offsite-staging.js`) ke `wptech-cloud:WPTech-Portal/Backups/staging-billing` (fail-closed sampai `WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true` setelah rantai TLS Nextcloud valid).
 - Uji restore terisolasi (MySQL 8.4 + PDF): `backend/scripts/restore-billing-smoke.js --manifest <manifest>` (menggunakan `MYSQL_ALLOW_EMPTY_PASSWORD=1`, `--network none`, dan `--tmpfs`).
 
 ## 5. Penyimpanan PDF Nextcloud WebDAV (Fase Transisi)

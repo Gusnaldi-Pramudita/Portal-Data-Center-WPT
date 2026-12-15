@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily WPTech staging billing backup schedule
+
+[Timer]
+OnCalendar=*-*-* 02:45:00
+RandomizedDelaySec=10min
+AccuracySec=1min
+Persistent=true
+Unit=wptech-staging-billing-backup.service
+
+[Install]
+WantedBy=timers.target

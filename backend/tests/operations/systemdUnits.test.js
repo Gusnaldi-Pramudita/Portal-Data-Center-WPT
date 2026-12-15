@@ -68,3 +68,31 @@ test("staging offsite backup timer schedules after local backup window", () => {
   assert.ok(offsiteTimer.includes("Unit=wptech-staging-offsite-backup.service"));
 });
 
+const billingBackupService = fs.readFileSync(
+  path.join(__dirname, "..", "..", "..", "ops", "systemd", "wptech-staging-billing-backup.service"),
+  "utf8"
+);
+const billingBackupTimer = fs.readFileSync(
+  path.join(__dirname, "..", "..", "..", "ops", "systemd", "wptech-staging-billing-backup.timer"),
+  "utf8"
+);
+const billingOffsiteService = fs.readFileSync(
+  path.join(__dirname, "..", "..", "..", "ops", "systemd", "wptech-staging-billing-offsite.service"),
+  "utf8"
+);
+const billingOffsiteTimer = fs.readFileSync(
+  path.join(__dirname, "..", "..", "..", "ops", "systemd", "wptech-staging-billing-offsite.timer"),
+  "utf8"
+);
+
+test("staging billing backup and offsite services enforce non-overlapping schedules and sandboxing", () => {
+  assert.ok(billingBackupService.includes("After=docker.service wptech-staging-backup.service"));
+  assert.ok(billingBackupService.includes("flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-billing-backup.lock"));
+  assert.ok(billingBackupTimer.includes("OnCalendar=*-*-* 02:45:00"));
+
+  assert.doesNotMatch(billingOffsiteService, /docker\.sock/);
+  assert.ok(billingOffsiteService.includes("After=network-online.target wptech-staging-billing-backup.service wptech-staging-offsite-backup.service"));
+  assert.ok(billingOffsiteService.includes("flock --nonblock --conflict-exit-code=75 /run/lock/wptech-staging-billing-offsite.lock"));
+  assert.ok(billingOffsiteTimer.includes("OnCalendar=*-*-* 04:00:00"));
+});
+

@@ -40,7 +40,7 @@ Seluruh migrasi di `billing-api/database/migrations/` kompatibel dengan Oracle M
 
 ## 4. Backup & Restore MySQL + Offsite
 
-- `backend/scripts/backup-billing-staging.js` mem-backup database `wptech_billing_staging` via `mysqldump --single-transaction --set-gtid-purged=OFF` pada `wptech-mysql-staging` dan volume `wptech_billing_staging_pdfs`, menghasilkan manifest SHA-256 yang kompatibel untuk dienkripsi dengan `age` + `rclone` ke `wptech-gdrive:WPTech-Backups/staging-billing` melalui `export-offsite-backup.js`.
+- `backend/scripts/backup-billing-staging.js` mem-backup database `wptech_billing_staging` via `mysqldump --single-transaction --set-gtid-purged=OFF` pada `wptech-mysql-staging` dan volume `wptech_billing_staging_pdfs`, menghasilkan manifest SHA-256 yang diekspor terenkripsi `age` + `rclone` ke `wptech-cloud:WPTech-Portal/Backups/staging-billing` melalui `export-billing-offsite.js` / `backup-billing-offsite-staging.js` (fail-closed selama rantai TLS Nextcloud belum valid).
 - `backend/scripts/restore-billing-smoke.js` menguji restore terisolasi menggunakan `mysql:8.4` (`--network none`, `--tmpfs`).
 - Backup MariaDB Phase 2 (`wptech-staging-backup.timer`) tetap berjalan tanpa modifikasi sampai seluruh migrasi selesai diverifikasi.
 

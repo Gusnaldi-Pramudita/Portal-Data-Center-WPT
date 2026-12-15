@@ -6,14 +6,19 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { sha256File } = require("./backup-utils");
 const {
   OffsiteExportError,
+  buildUpdatedStatus,
+  readOffsiteStatus,
+  recordOffsiteFailureState,
   resolveOffsiteConfig,
   runCapture,
-  withRetry
+  withRetry,
+  writeOffsiteStatus
 } = require("./export-offsite-backup");
 const { verifyBillingManifest } = require("./restore-billing-smoke");
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 15 * 60 * 1000;
 const DEFAULT_LIST_TIMEOUT_MS = 60 * 1000;
+const DEFAULT_NEXTCLOUD_BILLING_REMOTE = "wptech-cloud:WPTech-Portal/Backups/staging-billing";
 
 function log(level, event, details = {}) {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details })}\n`);
@@ -42,20 +47,42 @@ async function uploadAndVerifyTarget({
   runCommand,
   retryOptions,
   commandTimeoutMs,
-  listTimeoutMs
+  listTimeoutMs,
+  existingStatus
 }) {
   const remoteRoot = `${targetRemote}/${backupId}`;
   const dirs = await withRetry(
     () => runCommand("rclone", ["lsf", "--dirs-only", targetRemote], { timeoutMs: listTimeoutMs }),
     retryOptions
   );
+
   if (dirs.split(/\r?\n/).some((entry) => entry.replace(/\/$/, "") === backupId)) {
+    const remoteFilesRaw = await withRetry(
+      () => runCommand("rclone", ["lsf", "--files-only", remoteRoot], { timeoutMs: listTimeoutMs }),
+      retryOptions
+    );
+    const remoteFiles = new Set(remoteFilesRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+    const missing = encryptedFiles.filter((f) => !remoteFiles.has(f.name));
+    if (missing.length > 0) {
+      throw new OffsiteExportError(
+        "remote_partial_upload",
+        `Billing offsite destination ${remoteRoot} is partially uploaded (missing ${missing.length} of ${encryptedFiles.length} artifacts).`
+      );
+    }
+    const previouslyVerified = existingStatus &&
+      existingStatus.verifiedBackups &&
+      existingStatus.verifiedBackups[backupId] &&
+      existingStatus.verifiedBackups[backupId].ciphertextRetrievalVerified === true;
+    if (previouslyVerified) {
+      return { remoteRoot, alreadyVerified: true, checksums: existingStatus.verifiedBackups[backupId].files || {} };
+    }
     throw new OffsiteExportError(
       "remote_already_exists",
-      `Billing offsite destination ${remoteRoot} already exists; refusing to overwrite.`
+      `Billing offsite destination ${remoteRoot} already exists without a local verification record; refusing to overwrite.`
     );
   }
 
+  const checksums = {};
   for (const entry of encryptedFiles) {
     const remotePath = `${remoteRoot}/${entry.name}`;
     await withRetry(
@@ -67,12 +94,15 @@ async function uploadAndVerifyTarget({
       () => runCommand("rclone", ["copyto", remotePath, downloadedPath], { timeoutMs: commandTimeoutMs }),
       retryOptions
     );
-    if (await sha256File(entry.path) !== await sha256File(downloadedPath)) {
+    const localHash = await sha256File(entry.path);
+    const remoteHash = await sha256File(downloadedPath);
+    if (localHash !== remoteHash) {
       throw new OffsiteExportError("checksum_mismatch", `Downloaded ciphertext checksum mismatch for ${remotePath}.`);
     }
+    checksums[entry.name] = localHash;
   }
 
-  return remoteRoot;
+  return { remoteRoot, alreadyVerified: false, checksums };
 }
 
 async function exportBillingOffsite({
@@ -88,15 +118,23 @@ async function exportBillingOffsite({
     throw new OffsiteExportError("config_invalid", "WPTECH_AGE_IDENTITY_FILE must not be configured on the staging host.");
   }
 
+  const requestedRemote = env.WPTECH_BILLING_OFFSITE_REMOTE ||
+    env.WPTECH_OFFSITE_REMOTE ||
+    DEFAULT_NEXTCLOUD_BILLING_REMOTE;
+
   const { recipient, remote } = await resolveOffsiteConfig({
     ...env,
-    WPTECH_OFFSITE_REMOTE: env.WPTECH_BILLING_OFFSITE_REMOTE || env.WPTECH_OFFSITE_REMOTE || "wptech-gdrive:WPTech-Backups/staging-billing"
+    WPTECH_OFFSITE_REMOTE: requestedRemote
   });
-  const gdriveRemote = validateRemoteTarget(remote, "WPTECH_BILLING_OFFSITE_REMOTE");
-  const nextcloudEnabled = String(env.WPTECH_NEXTCLOUD_OFFSITE_ENABLED || "false").toLowerCase() === "true";
-  const nextcloudRemote = nextcloudEnabled
-    ? validateRemoteTarget(env.WPTECH_NEXTCLOUD_OFFSITE_REMOTE || "wptech-cloud:WPTech-Portal/Backups/staging-billing", "WPTECH_NEXTCLOUD_OFFSITE_REMOTE")
-    : null;
+  const targetRemote = validateRemoteTarget(remote, "WPTECH_BILLING_OFFSITE_REMOTE");
+
+  if (targetRemote.startsWith("wptech-cloud:") &&
+    String(env.WPTECH_NEXTCLOUD_OFFSITE_ENABLED || "false").toLowerCase() !== "true") {
+    throw new OffsiteExportError(
+      "tls_verification_required",
+      "Nextcloud billing offsite transfer is disabled until the TLS certificate chain is verified (set WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true after TLS validation)."
+    );
+  }
 
   const backup = await verifyBillingManifest(manifestPath);
   const files = [
@@ -119,6 +157,7 @@ async function exportBillingOffsite({
 
   try {
     process.umask(0o077);
+    const existingStatus = await readOffsiteStatus(backup.directory).catch(() => null);
     await fsp.mkdir(verificationDir, { mode: 0o700 });
     verificationDirCreated = true;
 
@@ -138,47 +177,69 @@ async function exportBillingOffsite({
       encrypted.push({ name: path.basename(encryptedPath), path: encryptedPath });
     }
 
-    const destinations = [];
-    destinations.push(await uploadAndVerifyTarget({
-      targetRemote: gdriveRemote,
+    const uploadResult = await uploadAndVerifyTarget({
+      targetRemote,
       backupId: backup.id,
       encryptedFiles: encrypted,
       verificationDir,
       runCommand,
       retryOptions,
       commandTimeoutMs,
-      listTimeoutMs
-    }));
-
-    if (nextcloudRemote) {
-      destinations.push(await uploadAndVerifyTarget({
-        targetRemote: nextcloudRemote,
-        backupId: backup.id,
-        encryptedFiles: encrypted,
-        verificationDir,
-        runCommand,
-        retryOptions,
-        commandTimeoutMs,
-        listTimeoutMs
-      }));
-    }
+      listTimeoutMs,
+      existingStatus
+    });
 
     uploadCompleted = true;
-    log("info", "billing_offsite_ciphertext_verified", {
-      backupId: backup.id,
-      destinations,
-      nextcloudEnabled
+    const nowIso = new Date().toISOString();
+    const updatedStatus = buildUpdatedStatus(existingStatus, {
+      latestVerifiedBackupId: backup.id,
+      lastSuccessAt: uploadResult.alreadyVerified
+        ? (existingStatus?.verifiedBackups?.[backup.id]?.verifiedAt || nowIso)
+        : nowIso,
+      lastAttemptAt: nowIso,
+      lastAttemptStatus: "success",
+      destination: uploadResult.remoteRoot,
+      ciphertextRetrievalVerified: true,
+      failedBackupId: null,
+      partialUploadDetected: false,
+      errorCategory: null,
+      verifiedEntry: {
+        backupId: backup.id,
+        record: {
+          verifiedAt: nowIso,
+          destination: uploadResult.remoteRoot,
+          ciphertextRetrievalVerified: true,
+          files: uploadResult.checksums
+        }
+      }
     });
-    return { backupId: backup.id, destinations, nextcloudEnabled };
+    await writeOffsiteStatus(backup.directory, updatedStatus);
+
+    log("info", uploadResult.alreadyVerified ? "billing_offsite_already_verified" : "billing_offsite_ciphertext_verified", {
+      backupId: backup.id,
+      destination: uploadResult.remoteRoot,
+      alreadyVerified: uploadResult.alreadyVerified
+    });
+    return {
+      backupId: backup.id,
+      destination: uploadResult.remoteRoot,
+      alreadyVerified: uploadResult.alreadyVerified
+    };
   } catch (error) {
     if (!uploadCompleted) {
       for (const p of createdEncryptedPaths) {
         await fsp.unlink(p).catch(() => {});
       }
     }
+    const category = error instanceof OffsiteExportError ? error.category : "offsite_export_failed";
+    await recordOffsiteFailureState(backup.directory, {
+      backupId: backup.id,
+      category,
+      partialUpload: category === "remote_partial_upload"
+    });
     log("error", "billing_offsite_export_failed", {
       backupId: backup.id,
-      category: error instanceof OffsiteExportError ? error.category : "offsite_export_failed",
+      category,
       message: error.message
     });
     throw error;
@@ -202,6 +263,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  DEFAULT_NEXTCLOUD_BILLING_REMOTE,
   exportBillingOffsite,
   validateRemoteTarget
 };

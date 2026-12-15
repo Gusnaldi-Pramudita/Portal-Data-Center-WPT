@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily WPTech staging encrypted billing offsite backup schedule
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=10min
+AccuracySec=1min
+Persistent=true
+Unit=wptech-staging-billing-offsite.service
+
+[Install]
+WantedBy=timers.target
