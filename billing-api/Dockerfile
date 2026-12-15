@@ -19,6 +19,8 @@ WORKDIR /var/www/html
 COPY --chown=www-data:www-data . .
 COPY --from=vendor --chown=www-data:www-data /app/vendor ./vendor
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/wptech-billing-entrypoint
+COPY --chmod=0755 docker/fpm-healthcheck.sh /usr/local/bin/wptech-billing-fpm-healthcheck
+RUN sed -i 's/\r$//' /usr/local/bin/wptech-billing-entrypoint /usr/local/bin/wptech-billing-fpm-healthcheck
 
 RUN mkdir -p \
     storage/app/private/billing/invoices \

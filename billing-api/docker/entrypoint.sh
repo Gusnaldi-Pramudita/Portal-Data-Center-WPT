@@ -3,17 +3,27 @@ set -eu
 
 # Ensure writable directories exist on fresh tmpfs / named volume mounts
 mkdir -p \
+  /var/www/html/bootstrap/cache \
   /var/www/html/storage/app/private/billing/invoices \
   /var/www/html/storage/framework/cache/data \
   /var/www/html/storage/framework/sessions \
   /var/www/html/storage/framework/views \
   /var/www/html/storage/logs
 
-# Verify private PDF directory is writable by non-root runtime user
-if [ ! -w /var/www/html/storage/app/private/billing/invoices ]; then
-  echo "ERROR: Private invoice PDF directory is not writable by $(id -un)" >&2
-  exit 1
-fi
+# Verify all required runtime directories are writable by non-root user
+for dir in \
+  /var/www/html/bootstrap/cache \
+  /var/www/html/storage/app/private/billing/invoices \
+  /var/www/html/storage/framework/cache/data \
+  /var/www/html/storage/framework/sessions \
+  /var/www/html/storage/framework/views \
+  /var/www/html/storage/logs
+do
+  if [ ! -w "$dir" ]; then
+    echo "ERROR: Runtime directory $dir is not writable by $(id -un)" >&2
+    exit 1
+  fi
+done
 
 # Wait for MariaDB readiness when DB_HOST is configured (never runs migrations automatically)
 if [ -n "${DB_HOST:-}" ] && [ "${SKIP_DB_WAIT:-0}" != "1" ]; then
