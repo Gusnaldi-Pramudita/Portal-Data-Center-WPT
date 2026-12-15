@@ -30,9 +30,9 @@ flowchart LR
 
 - **Prinsip:** Tidak mengubah skrip backup Phase 2 yang sudah berjalan (`wptech-staging-backup.timer` dan `wptech-staging-offsite-backup.timer` tetap utuh).
 - **Cakupan Tambahan Sebelum Go-Live Phase 3:**
-  1. **Database `wptech_billing_staging`:** Buat akun MariaDB *least-privilege* terpisah (`SELECT, LOCK TABLES` / `--single-transaction` khusus `wptech_billing_staging.*`) dan file opsi root-only baru `/etc/wptech/billing-backup-mariadb.cnf` (`0600`). Dump terkompresi ke `/var/backups/wptech/staging-billing/` (`0700 root:root`).
-  2. **Volume PDF Privat `wptech_billing_staging_pdfs`:** Arsipkan dengan helper container `--read-only --network none` (pola yang sama seperti `wptech_staging_data`), verifikasi manifest SHA-256, lalu enkripsi dengan `age` ke `wptech-gdrive:WPTech-Backups/staging-billing`.
-  3. **Uji Restore Terisolasi:** Uji restore SQL `wptech_billing_staging` ke container MariaDB sementara (`--network none`, `--tmpfs`) dan verifikasi `pdf_sha256` setelah ekstraksi arsip PDF sebelum mengaktifkan billing staging secara penuh.
+  1. **Database `wptech_billing_staging`:** Gunakan skrip `backend/scripts/backup-billing-staging.js` dengan akun MariaDB *least-privilege* terpisah (`SELECT, LOCK TABLES, SHOW VIEW, TRIGGER` khusus `wptech_billing_staging.*`) dan file opsi root-only baru `/etc/wptech/billing-backup-mariadb.cnf` (`0600`). Dump terkompresi disimpan ke `/var/backups/wptech/staging-billing/` (`0700 root:root`).
+  2. **Volume PDF Privat `wptech_billing_staging_pdfs`:** Diarsipkan oleh `backup-billing-staging.js` menggunakan helper container `--read-only --network none --user 82:82` dan diverifikasi dalam manifest SHA-256.
+  3. **Uji Restore Terisolasi:** Jalankan `backend/scripts/restore-billing-smoke.js --manifest <manifest>` untuk menguji restore SQL `wptech_billing_staging` ke container MariaDB sementara (`--network none`, `--tmpfs`) sebelum mengaktifkan billing staging secara penuh.
 
 ## 4. Deployment Staging yang Aman (Belum Dijalankan)
 

@@ -1,6 +1,67 @@
 name: wptech-billing-staging
 
+x-billing-common-env: &billing-common-env
+  APP_ENV: staging
+  APP_DEBUG: "false"
+  APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
+  APP_URL: ${BILLING_APP_URL:?Set BILLING_APP_URL for staging}
+  DB_CONNECTION: mariadb
+  DB_HOST: wptech-mariadb
+  DB_PORT: 3306
+  DB_DATABASE: wptech_billing_staging
+  DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
+  DB_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
+  SESSION_DRIVER: database
+  SESSION_LIFETIME: "480"
+  SESSION_SECURE_COOKIE: "true"
+  CACHE_STORE: database
+  QUEUE_CONNECTION: database
+  MAIL_MAILER: log
+  BILLING_TAX_RATE_PERCENT: ${BILLING_TAX_RATE_PERCENT:-11}
+  BILLING_DEFAULT_DUE_DAYS: ${BILLING_DEFAULT_DUE_DAYS:-14}
+  BILLING_PDF_DISK: billing_pdfs
+
+x-billing-tmpfs: &billing-tmpfs
+  - /tmp:rw,noexec,nosuid,uid=82,gid=82,mode=0750,size=64m
+  - /var/www/html/storage/framework:rw,noexec,nosuid,uid=82,gid=82,mode=0750,size=64m
+  - /var/www/html/storage/logs:rw,noexec,nosuid,uid=82,gid=82,mode=0750,size=32m
+
 services:
+  wptech-billing-web-staging:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    image: wptech-billing-web:staging
+    container_name: wptech-billing-web-staging
+    depends_on:
+      wptech-billing-staging:
+        condition: service_healthy
+    networks:
+      - wptech_proxy_network
+      - wptech_billing_network
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,uid=101,gid=101,mode=0750,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,uid=101,gid=101,mode=0750,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/up >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
   wptech-billing-staging:
     build:
       context: .
@@ -8,38 +69,30 @@ services:
     image: wptech-billing-api:staging
     container_name: wptech-billing-staging
     environment:
-      APP_ENV: staging
-      APP_DEBUG: "false"
-      APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
-      APP_URL: ${BILLING_APP_URL:?Set BILLING_APP_URL for staging}
-      DB_CONNECTION: mariadb
-      DB_HOST: wptech-mariadb
-      DB_PORT: 3306
-      DB_DATABASE: wptech_billing_staging
-      DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
-      DB_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
-      SESSION_DRIVER: database
-      SESSION_SECURE_COOKIE: "true"
-      QUEUE_CONNECTION: database
-      MAIL_MAILER: log
-      BILLING_TAX_RATE_PERCENT: ${BILLING_TAX_RATE_PERCENT:-11}
-      BILLING_DEFAULT_DUE_DAYS: ${BILLING_DEFAULT_DUE_DAYS:-14}
+      <<: *billing-common-env
     volumes:
       - wptech_billing_staging_pdfs:/var/www/html/storage/app/private/billing
     networks:
       - wptech_db_network
-      - wptech_proxy_network
+      - wptech_billing_network
     expose:
-      - "8000"
+      - "9000"
     read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-      - /var/www/html/storage/framework:rw,noexec,nosuid,size=64m
-      - /var/www/html/storage/logs:rw,noexec,nosuid,size=32m
+    tmpfs: *billing-tmpfs
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "SCRIPT_NAME=/up SCRIPT_FILENAME=/var/www/html/public/index.php REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 >/dev/null 2>&1 || exit 1"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
     restart: unless-stopped
     logging:
       driver: json-file
@@ -51,27 +104,50 @@ services:
     image: wptech-billing-api:staging
     container_name: wptech-billing-worker-staging
     command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--backoff=60,300,900"]
+    depends_on:
+      wptech-billing-staging:
+        condition: service_healthy
     environment:
-      APP_ENV: staging
-      APP_DEBUG: "false"
-      APP_KEY: ${BILLING_APP_KEY:?Set BILLING_APP_KEY for staging}
-      DB_CONNECTION: mariadb
-      DB_HOST: wptech-mariadb
-      DB_PORT: 3306
-      DB_DATABASE: wptech_billing_staging
-      DB_USERNAME: ${BILLING_DB_USER:?Set BILLING_DB_USER for staging}
-      DB_PASSWORD: ${BILLING_DB_PASSWORD:?Set BILLING_DB_PASSWORD for staging}
-      QUEUE_CONNECTION: database
-      MAIL_MAILER: log
+      <<: *billing-common-env
     volumes:
       - wptech_billing_staging_pdfs:/var/www/html/storage/app/private/billing
     networks:
       - wptech_db_network
     read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-      - /var/www/html/storage/framework:rw,noexec,nosuid,size=64m
-      - /var/www/html/storage/logs:rw,noexec,nosuid,size=32m
+    tmpfs: *billing-tmpfs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'artisan queue:work' >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  wptech-billing-scheduler-staging:
+    image: wptech-billing-api:staging
+    container_name: wptech-billing-scheduler-staging
+    profiles: ["scheduler"]
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      wptech-billing-staging:
+        condition: service_healthy
+    environment:
+      <<: *billing-common-env
+    volumes:
+      - wptech_billing_staging_pdfs:/var/www/html/storage/app/private/billing
+    networks:
+      - wptech_db_network
+    read_only: true
+    tmpfs: *billing-tmpfs
     cap_drop:
       - ALL
     security_opt:
@@ -88,6 +164,8 @@ networks:
     external: true
   wptech_proxy_network:
     external: true
+  wptech_billing_network:
+    internal: true
 
 volumes:
   wptech_billing_staging_pdfs:

@@ -1,58 +1,34 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# WPTech Billing API (`billing-api/`)
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billing WPTech Data Center Portal. Service ini berjalan berdampingan secara inkremental dengan backend Express operasional (`wptech-backend-staging`) dan menggunakan database terpisah `wptech_billing_staging` pada container `wptech-mariadb`.
 
-## About Laravel
+## 1. Arsitektur & Hardening Staging
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Web Front (`wptech-billing-web-staging`):** `nginxinc/nginx-unprivileged:1.27-alpine` (non-root UID `101`, `read_only: true`, `cap_drop: ALL`), hanya menyertakan folder `public/` (tidak memiliki akses ke `.env`, `storage/`, maupun `vendor/`), memblokir path sensitif (`/.env`, `/storage`, `/vendor`, `/config`), dan meneruskan FastCGI ke `wptech-billing-staging:9000`.
+- **App Runtime (`wptech-billing-staging`):** `php:8.4-fpm-alpine` (non-root `www-data` UID `82`, `read_only: true`, `cap_drop: ALL`), terhubung ke `wptech_db_network` dan jaringan internal `wptech_billing_network` (tidak terekspos langsung ke `wptech_proxy_network`).
+- **Worker & Scheduler (`wptech-billing-worker-staging` / profil `scheduler`):** Menggunakan image dan anchor environment yang sama (`MAIL_MAILER=log` di staging agar tidak pernah mengirim email nyata ke pelanggan).
+- **Database Readiness & Volume Permissions:** `docker/entrypoint.sh` menyiapkan subdirektori pada `tmpfs` (`uid=82,gid=82`), memverifikasi hak tulis direktori PDF privat (`storage/app/private/billing/invoices`), dan menunggu kesiapan koneksi MariaDB sebelum start tanpa pernah menjalankan migrasi otomatis.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## 2. Isolasi dari Sistem Eksisting
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Tidak menyentuh database `wptech_portal_staging` (`sessions`), `data/portal.json`, maupun container `wptech-backend-staging`.
+- Autentikasi/otorisasi billing (`role_mappings` untuk `admin`, `finance`, `client`) terpisah dari sesi Express sampai integrasi bridge autentikasi disetujui pada fase berikutnya.
+- Tidak mengubah konfigurasi Zabbix maupun skrip backup Phase 2 yang sedang berjalan.
 
-## Learning Laravel
+## 3. Prasyarat & Langkah Deployment Staging (Oleh Operator)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Buat database `wptech_billing_staging` dan user MariaDB khusus dengan hak akses terbatas hanya pada `wptech_billing_staging.*`.
+2. Simpan konfigurasi sensitif di file root-only `/etc/wptech/billing-staging.env` (`0600 root:root`, berisi `BILLING_APP_KEY`, `BILLING_APP_URL`, `BILLING_DB_USER`, `BILLING_DB_PASSWORD`, dan `MAIL_MAILER=log`). Jangan simpan rahasia di Git atau Compose.
+3. Validasi Compose, build image, dan jalankan container staging menggunakan `docker compose --env-file /etc/wptech/billing-staging.env -f docker-compose.staging.yml`.
+4. Jalankan migrasi secara eksplisit dan terkontrol (`php artisan migrate --force` pada container `wptech-billing-staging`), lalu verifikasi healthcheck sebelum menambahkan rute `/api/billing` di Nginx Proxy Manager.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## 4. Backup & Restore Terisolasi Billing
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+Database `wptech_billing_staging` dan volume `wptech_billing_staging_pdfs` **tidak** otomatis tercakup oleh timer backup Phase 2 eksisting. Gunakan skrip khusus:
+- Backup: `backend/scripts/backup-billing-staging.js` (memerlukan `/etc/wptech/billing-backup-mariadb.cnf` mode `0600 root:root`).
+- Uji restore terisolasi: `backend/scripts/restore-billing-smoke.js --manifest <manifest>` (menjalankan MariaDB sementara `--network none` dan `--tmpfs`).
 
-## Agentic Development
+## 5. Rollback
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
-```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+1. Nonaktifkan rute `/api/billing` di Nginx Proxy Manager.
+2. Hentikan service `wptech-billing-web-staging`, `wptech-billing-staging`, dan `wptech-billing-worker-staging` tanpa menghapus volume `wptech_billing_staging_pdfs` maupun database `wptech_billing_staging`.

@@ -3,8 +3,9 @@ WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts
 
-FROM php:8.4-cli-alpine
+FROM php:8.4-fpm-alpine
 RUN apk add --no-cache \
+    fcgi \
     freetype-dev \
     libjpeg-turbo-dev \
     libpng-dev \
@@ -17,11 +18,19 @@ RUN apk add --no-cache \
 WORKDIR /var/www/html
 COPY --chown=www-data:www-data . .
 COPY --from=vendor --chown=www-data:www-data /app/vendor ./vendor
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/wptech-billing-entrypoint
 
-RUN mkdir -p storage/app/private/billing/invoices storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+RUN mkdir -p \
+    storage/app/private/billing/invoices \
+    storage/framework/cache/data \
+    storage/framework/sessions \
+    storage/framework/views \
+    storage/logs \
+    bootstrap/cache \
   && chown -R www-data:www-data storage bootstrap/cache \
   && chmod -R 0750 storage bootstrap/cache
 
 USER www-data
-EXPOSE 8000
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+EXPOSE 9000
+ENTRYPOINT ["/usr/local/bin/wptech-billing-entrypoint"]
+CMD ["php-fpm", "-F"]
