@@ -8,6 +8,7 @@ const { gzipSync } = require("node:zlib");
 const { afterEach, test } = require("node:test");
 const { readBillingBackupConfig } = require("../../scripts/backup-billing-staging");
 const {
+  importMySqlDump,
   restoreBillingDatabaseSmoke,
   verifyBillingManifest,
   waitForMySqlReady
@@ -178,4 +179,54 @@ test("billing offsite export rejects --no-check-certificate and encrypts/verifie
   assert.equal(result.backupId, id);
   assert.equal(result.destinations.length, 2);
   assert.equal(remoteObjects.size, 6);
+});
+
+test("waitForMySqlReady requires TCP readiness and skips temporary socket-only init server", async () => {
+  let tcpChecks = 0;
+  const res = await waitForMySqlReady({
+    containerId: "mysql-init-cid",
+    databaseName: "wptech_billing_staging",
+    timeoutMs: 5000,
+    pollIntervalMs: 1,
+    sleep: async () => {},
+    runCommand: async (_cmd, args) => {
+      if (args[0] === "exec") {
+        assert.ok(args.includes("--protocol=TCP"));
+        assert.ok(args.includes("--host=127.0.0.1"));
+        tcpChecks += 1;
+        if (tcpChecks < 3) throw new Error("Can't connect to MySQL server on '127.0.0.1:3306'");
+        return "wptech_billing_staging";
+      }
+      if (args[0] === "inspect" && args.includes("{{.State.Running}}")) return "true";
+      return "";
+    }
+  });
+  assert.equal(res.attempts, 3);
+});
+
+test("importMySqlDump captures sanitized MySQL error codes without leaking SQL or secrets", async () => {
+  const dir = await makeTempDir();
+  const dumpPath = path.join(dir, "bad.sql.gz");
+  await fs.writeFile(dumpPath, gzipSync("INSERT INTO `invoices` VALUES ('SECRET_CUSTOMER_TOKEN');"));
+
+  const { spawn } = require("node:child_process");
+  const fakeSpawn = (_cmd, args) => {
+    assert.ok(args.includes("--protocol=TCP"));
+    assert.ok(args.includes("--host=127.0.0.1"));
+    return spawn(process.execPath, [
+      "-e",
+      "process.stdin.resume(); process.stderr.write('ERROR 1064 (42000) at line 1: syntax near SECRET_CUSTOMER_TOKEN\\n'); process.exit(1);"
+    ], { stdio: ["pipe", "ignore", "pipe"] });
+  };
+
+  await assert.rejects(
+    importMySqlDump("cid", "wptech_billing_staging", dumpPath, fakeSpawn),
+    (error) => {
+      assert.equal(error.code, "SQL_IMPORT_FAILED");
+      assert.equal(error.category, "sql_syntax_error");
+      assert.equal(error.mySqlErrorCode, 1064);
+      assert.equal(error.message.includes("SECRET_CUSTOMER_TOKEN"), false);
+      return true;
+    }
+  );
 });

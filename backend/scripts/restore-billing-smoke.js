@@ -17,9 +17,51 @@ const {
 
 const DATABASE_READY_TIMEOUT_MS = 120000;
 const DATABASE_READY_POLL_INTERVAL_MS = 500;
+const MAX_IMPORT_STDERR_BYTES = 8192;
 
 function log(level, event, details = {}) {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details })}\n`);
+}
+
+function classifyMySqlError(stderr) {
+  const match = String(stderr || "").match(/^\s*ERROR\s+(\d{4,5})\b/im);
+  const mySqlErrorCode = match ? Number(match[1]) : undefined;
+  const categories = {
+    1044: "database_access_denied",
+    1045: "database_access_denied",
+    1049: "database_not_found",
+    1064: "sql_syntax_error",
+    1146: "table_not_found",
+    2002: "database_connection_error",
+    2003: "database_connection_error",
+    2005: "database_connection_error",
+    2006: "database_connection_lost",
+    2013: "database_connection_lost"
+  };
+  return {
+    category: categories[mySqlErrorCode] || (mySqlErrorCode ? "mysql_error" : "import_process_error"),
+    mySqlErrorCode
+  };
+}
+
+function createMySqlImportError(category, {
+  exitCode,
+  signal,
+  mySqlErrorCode,
+  stderrTruncated = false
+} = {}) {
+  const status = Number.isInteger(exitCode)
+    ? `exit code ${exitCode}`
+    : signal ? `signal ${signal}` : "no exit status";
+  const codeText = Number.isInteger(mySqlErrorCode) ? `; MySQL error ${mySqlErrorCode}` : "";
+  const error = new Error(`MySQL restore failed (${category}; ${status}${codeText}).`);
+  error.code = "SQL_IMPORT_FAILED";
+  error.category = category;
+  if (Number.isInteger(exitCode)) error.exitCode = exitCode;
+  if (signal) error.signal = signal;
+  if (Number.isInteger(mySqlErrorCode)) error.mySqlErrorCode = mySqlErrorCode;
+  if (stderrTruncated) error.stderrTruncated = true;
+  return error;
 }
 
 async function verifyBillingManifest(manifestPath) {
@@ -116,14 +158,16 @@ async function waitForMySqlReady({
     attempts += 1;
     const remainingBeforeAttempt = deadline - now();
     try {
+      // Use explicit TCP (127.0.0.1:3306) so we never match MySQL's temporary
+      // --skip-networking initialization server that only listens on Unix socket.
       const selectedDatabase = await runCommand("docker", [
-        "exec", containerId, "mysql", "--user=root", "--database", databaseName,
+        "exec", containerId, "mysql", "--protocol=TCP", "--host=127.0.0.1", "--port=3306",
+        "--user=root", "--database", databaseName,
         "--connect-timeout=5", "--skip-column-names", "--batch",
         "--execute", "SELECT DATABASE()"
       ], { timeoutMs: Math.min(10000, remainingBeforeAttempt) });
       if (selectedDatabase === databaseName) return { attempts };
     } catch {
-      // Check if container exited early (e.g. missing env / startup failure)
       try {
         const state = await runCommand("docker", [
           "inspect", "--format", "{{.State.Running}}", containerId
@@ -147,27 +191,71 @@ async function waitForMySqlReady({
 }
 
 async function importMySqlDump(containerId, databaseName, dumpPath, spawnProcess = spawn) {
-  const child = spawnProcess("docker", [
-    "exec", "-i", containerId, "mysql", "--user=root", "--database", databaseName
-  ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+  let child;
+  try {
+    child = spawnProcess("docker", [
+      "exec", "-i", containerId, "mysql", "--protocol=TCP", "--host=127.0.0.1", "--port=3306",
+      "--user=root", "--database", databaseName
+    ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+  } catch {
+    throw createMySqlImportError("docker_unavailable");
+  }
 
-  child.stderr.on("data", () => {});
-  const exitPromise = new Promise((resolve) => {
-    child.once("error", () => resolve({ spawnError: true }));
-    child.once("close", (code) => resolve({ code }));
+  const stderrChunks = [];
+  let stderrBytes = 0;
+  let stderrTruncated = false;
+  child.stderr.on("data", (chunk) => {
+    const remaining = MAX_IMPORT_STDERR_BYTES - stderrBytes;
+    if (remaining > 0) {
+      const captured = chunk.subarray(0, remaining);
+      stderrChunks.push(captured);
+      stderrBytes += captured.length;
+    }
+    if (chunk.length > remaining) stderrTruncated = true;
   });
 
+  const exitPromise = new Promise((resolve) => {
+    child.once("error", () => resolve({ spawnError: true }));
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+
+  let streamError;
   try {
     await pipeline(fs.createReadStream(dumpPath), createGunzip(), child.stdin);
   } catch (error) {
+    streamError = error;
     if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exitPromise;
-    throw new Error(`MySQL dump stream failed: ${error.message}`);
   }
 
   const exit = await exitPromise;
-  if (exit.spawnError || exit.code !== 0) {
-    throw new Error(`MySQL restore failed with exit code ${exit.code ?? "spawn_error"}.`);
+  if (exit.spawnError) throw createMySqlImportError("docker_unavailable");
+
+  if (streamError && ["Z_DATA_ERROR", "Z_BUF_ERROR"].includes(streamError.code)) {
+    throw createMySqlImportError("invalid_compressed_dump", {
+      exitCode: exit.code,
+      signal: exit.signal
+    });
+  }
+  if (streamError && exit.code === 0) {
+    throw createMySqlImportError("dump_stream_error", {
+      exitCode: exit.code,
+      signal: exit.signal
+    });
+  }
+  if (exit.code !== 0) {
+    const diagnostic = classifyMySqlError(Buffer.concat(stderrChunks).toString("utf8"));
+    throw createMySqlImportError(diagnostic.category, {
+      exitCode: exit.code,
+      signal: exit.signal,
+      mySqlErrorCode: diagnostic.mySqlErrorCode,
+      stderrTruncated
+    });
+  }
+  if (streamError) {
+    throw createMySqlImportError("dump_stream_error", {
+      exitCode: exit.code,
+      signal: exit.signal
+    });
   }
 }
 
@@ -213,7 +301,8 @@ async function restoreBillingDatabaseSmoke({
     await waitForMySqlReady({ containerId, databaseName, runCommand });
     await importDump(containerId, databaseName, sqlDump.path);
     const invoiceCountText = await runCommand("docker", [
-      "exec", containerId, "mysql", "--user=root", "--database", databaseName,
+      "exec", containerId, "mysql", "--protocol=TCP", "--host=127.0.0.1", "--port=3306",
+      "--user=root", "--database", databaseName,
       "--skip-column-names", "--batch", "-e", "SELECT COUNT(*) FROM `invoices`"
     ]);
     if (!/^\d+$/.test(invoiceCountText)) {
@@ -243,13 +332,18 @@ if (require.main === module) {
     restoreBillingDatabaseSmoke({ manifestPath: path.resolve(args[1]) })
       .then((result) => log("info", "billing_restore_verified", result))
       .catch((error) => {
-        log("error", "billing_restore_failed", { message: error.message });
+        log("error", "billing_restore_failed", {
+          message: error.message,
+          ...(error.category ? { category: error.category } : {}),
+          ...(Number.isInteger(error.mySqlErrorCode) ? { mySqlErrorCode: error.mySqlErrorCode } : {})
+        });
         process.exitCode = 1;
       });
   }
 }
 
 module.exports = {
+  classifyMySqlError,
   collectMySqlStartupDiagnostics,
   importMySqlDump,
   restoreBillingDatabaseSmoke,
