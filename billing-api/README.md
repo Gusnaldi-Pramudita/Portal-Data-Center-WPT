@@ -22,11 +22,17 @@ Service backend Laravel 13 (PHP 8.4-FPM + Nginx unprivileged) untuk sistem billi
 3. Validasi Compose, build image, dan jalankan container staging menggunakan `docker compose --env-file /etc/wptech/billing-staging.env -f docker-compose.staging.yml`.
 4. Jalankan migrasi secara eksplisit dan terkontrol (`php artisan migrate --force` pada container `wptech-billing-staging`), lalu verifikasi healthcheck sebelum menambahkan rute `/api/billing` di Nginx Proxy Manager.
 
-## 4. Backup & Restore Terisolasi Billing
+## 4. Backup, Offsite & Restore Terisolasi Billing
 
 Database `wptech_billing_staging` dan volume `wptech_billing_staging_pdfs` **tidak** otomatis tercakup oleh timer backup Phase 2 eksisting. Gunakan skrip khusus:
-- Backup: `backend/scripts/backup-billing-staging.js` (memerlukan `/etc/wptech/billing-backup-mariadb.cnf` mode `0600 root:root`).
-- Uji restore terisolasi: `backend/scripts/restore-billing-smoke.js --manifest <manifest>` (menjalankan MariaDB sementara `--network none` dan `--tmpfs`).
+- Backup lokal: `backend/scripts/backup-billing-staging.js` (memerlukan `/etc/wptech/billing-backup-mysql.cnf` mode `0600 root:root`).
+- Ekspor offsite terenkripsi (`age` + `rclone`): `backend/scripts/export-billing-offsite.js --manifest <manifest>` ke `wptech-gdrive:WPTech-Backups/staging-billing` dan (jika `WPTECH_NEXTCLOUD_OFFSITE_ENABLED=true` setelah TLS Nextcloud valid) ke `wptech-cloud:WPTech-Portal/Backups/staging-billing`.
+- Uji restore terisolasi (MySQL 8.4 + PDF): `backend/scripts/restore-billing-smoke.js --manifest <manifest>` (menggunakan `MYSQL_ALLOW_EMPTY_PASSWORD=1`, `--network none`, dan `--tmpfs`).
+
+## 5. Penyimpanan PDF Nextcloud WebDAV (Fase Transisi)
+
+- Volume lokal `wptech_billing_staging_pdfs` tetap menjadi penyimpanan utama selama fase transisi.
+- Sinkronisasi ke `WPTech-Portal/Billing/Invoices/` (`NEXTCLOUD_WEBDAV_ENABLED=false` secara default) hanya diaktifkan setelah rantai sertifikat TLS `https://cloud.wpt.net.id` valid tanpa `--no-check-certificate`.
 
 ## 5. Rollback
 

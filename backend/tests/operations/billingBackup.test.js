@@ -1,19 +1,53 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { gzipSync } = require("node:zlib");
 const { afterEach, test } = require("node:test");
 const { readBillingBackupConfig } = require("../../scripts/backup-billing-staging");
-const { restoreBillingDatabaseSmoke, verifyBillingManifest } = require("../../scripts/restore-billing-smoke");
+const {
+  restoreBillingDatabaseSmoke,
+  verifyBillingManifest,
+  waitForMySqlReady
+} = require("../../scripts/restore-billing-smoke");
+const {
+  exportBillingOffsite,
+  validateRemoteTarget
+} = require("../../scripts/export-billing-offsite");
 
 const tempDirs = [];
+const hasTar = spawnSync("tar", ["--version"], { stdio: "ignore" }).status === 0;
+const TEST_RECIPIENT = `age1${"q".repeat(58)}`;
 
 async function makeTempDir() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "wptech-billing-bkp-"));
   tempDirs.push(dir);
   return dir;
+}
+
+async function createBillingFixture(dir) {
+  const id = "wptech-billing-staging-20261215T030000.000Z";
+  const pdfPath = path.join(dir, `${id}-pdfs.tar.gz`);
+  const dbPath = path.join(dir, `${id}-db.sql.gz`);
+  const manifestPath = path.join(dir, `${id}-manifest.sha256`);
+
+  if (hasTar) {
+    const src = path.join(dir, "pdfs-src");
+    await fs.mkdir(src, { recursive: true });
+    await fs.writeFile(path.join(src, "INV-2026-000001.pdf"), "%PDF-1.4 synthetic");
+    execFileSync("tar", ["-czf", pdfPath, "-C", src, "."]);
+    await fs.rm(src, { recursive: true, force: true });
+  } else {
+    await fs.writeFile(pdfPath, gzipSync("synthetic-pdf-tar"));
+  }
+
+  await fs.writeFile(dbPath, gzipSync("CREATE TABLE `invoices` (`id` bigint);"));
+  const pdfHash = crypto.createHash("sha256").update(await fs.readFile(pdfPath)).digest("hex");
+  const dbHash = crypto.createHash("sha256").update(await fs.readFile(dbPath)).digest("hex");
+  await fs.writeFile(manifestPath, `${pdfHash}  ${path.basename(pdfPath)}\n${dbHash}  ${path.basename(dbPath)}\n`);
+  return { id, pdfPath, dbPath, manifestPath };
 }
 
 afterEach(async () => {
@@ -37,19 +71,9 @@ test("billing backup config validates MySQL identifiers and requires option file
   assert.equal(cfg.pdfVolume, "wptech_billing_staging_pdfs");
 });
 
-test("billing manifest verification and isolated MySQL 8.4 restore smoke test validate checksums and tmpfs isolation", async () => {
+test("billing isolated restore uses MYSQL_ALLOW_EMPTY_PASSWORD and restores both MySQL and PDFs", { skip: !hasTar }, async () => {
   const dir = await makeTempDir();
-  const id = "wptech-billing-staging-20261215T030000.000Z";
-  const pdfPath = path.join(dir, `${id}-pdfs.tar.gz`);
-  const dbPath = path.join(dir, `${id}-db.sql.gz`);
-  const manifestPath = path.join(dir, `${id}-manifest.sha256`);
-
-  await fs.writeFile(pdfPath, gzipSync("synthetic-pdf-tar"));
-  await fs.writeFile(dbPath, gzipSync("CREATE TABLE `invoices` (`id` bigint);"));
-  const pdfHash = crypto.createHash("sha256").update(await fs.readFile(pdfPath)).digest("hex");
-  const dbHash = crypto.createHash("sha256").update(await fs.readFile(dbPath)).digest("hex");
-  await fs.writeFile(manifestPath, `${pdfHash}  ${path.basename(pdfPath)}\n${dbHash}  ${path.basename(dbPath)}\n`);
-
+  const { id, manifestPath } = await createBillingFixture(dir);
   const verified = await verifyBillingManifest(manifestPath);
   assert.equal(verified.id, id);
 
@@ -66,21 +90,92 @@ test("billing manifest verification and isolated MySQL 8.4 restore smoke test va
   const calls = [];
   const result = await restoreBillingDatabaseSmoke({
     manifestPath,
-    runCommand: async (_cmd, args) => {
-      calls.push(args);
+    runCommand: async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === "tar") return "";
       if (args[0] === "image") return "sha256:mysql84";
       if (args[0] === "run") return "billing-mysql-restore-cid";
       if (args[0] === "inspect") return inspectJson;
       if (args[0] === "exec" && args.includes("SELECT DATABASE()")) return "wptech_billing_staging";
       if (args[0] === "exec" && args.includes("SELECT COUNT(*) FROM `invoices`")) return "5";
       if (args[0] === "stop") return "";
-      throw new Error(`Unexpected command: ${args.join(" ")}`);
+      throw new Error(`Unexpected command: ${cmd} ${args.join(" ")}`);
     },
     importDump: async () => {}
   });
 
-  const runArgs = calls.find((a) => a[0] === "run");
+  const runArgs = calls.find((c) => c.cmd === "docker" && c.args[0] === "run").args;
   assert.ok(runArgs.includes("mysql:8.4"));
-  assert.ok(runArgs.includes("MYSQL_ALLOW_EMPTY_ROOT_PASSWORD=1"));
-  assert.deepEqual(result, { backupId: id, restoredInvoiceRows: 5 });
+  assert.ok(runArgs.includes("MYSQL_ALLOW_EMPTY_PASSWORD=1"));
+  assert.equal(runArgs.includes("MYSQL_ALLOW_EMPTY_ROOT_PASSWORD=1"), false);
+  assert.deepEqual(result, { backupId: id, restoredInvoiceRows: 5, restoredPdfFiles: 1 });
+});
+
+test("billing MySQL restore reports startup diagnostics when container exits early", async () => {
+  await assert.rejects(
+    waitForMySqlReady({
+      containerId: "dead-mysql",
+      databaseName: "wptech_billing_staging",
+      timeoutMs: 1000,
+      sleep: async () => {},
+      runCommand: async (_cmd, args) => {
+        if (args[0] === "exec") throw new Error("container is not running");
+        if (args[0] === "inspect" && args.includes("{{.State.Running}}")) return "false";
+        if (args[0] === "inspect") return "exited (exit=1)";
+        if (args[0] === "logs") return "[ERROR] Database is uninitialized and password option is not specified";
+        return "";
+      }
+    }),
+    /exited during startup.*Database is uninitialized/
+  );
+});
+
+test("billing offsite export rejects --no-check-certificate and encrypts/verifies GDrive + Nextcloud backups", async () => {
+  assert.throws(
+    () => validateRemoteTarget("wptech-cloud:WPTech-Portal/Backups --no-check-certificate", "WPTECH_NEXTCLOUD_OFFSITE_REMOTE"),
+    /never disable TLS certificate verification/
+  );
+
+  const dir = await makeTempDir();
+  const { id, manifestPath } = await createBillingFixture(dir);
+  const recipientFile = path.join(dir, "age-recipient.txt");
+  const rcloneConf = path.join(dir, "rclone.conf");
+  await fs.writeFile(recipientFile, `${TEST_RECIPIENT}\n`, { mode: 0o600 });
+  await fs.writeFile(rcloneConf, "[wptech-gdrive]\ntype=drive\n[wptech-cloud]\ntype=webdav\n", { mode: 0o600 });
+
+  const remoteObjects = new Map();
+  const runCommand = async (cmd, args) => {
+    if (cmd === "age" && args[0] === "--recipient") {
+      await fs.writeFile(args[3], Buffer.concat([Buffer.from("AGE:"), await fs.readFile(args[4])]));
+      return "";
+    }
+    if (cmd === "rclone" && args[0] === "lsf") return "";
+    if (cmd === "rclone" && args[0] === "copyto" && args[1] === "--immutable") {
+      remoteObjects.set(args[3], await fs.readFile(args[2]));
+      return "";
+    }
+    if (cmd === "rclone" && args[0] === "copyto") {
+      await fs.writeFile(args[2], remoteObjects.get(args[1]));
+      return "";
+    }
+    throw new Error(`Unexpected command: ${cmd}`);
+  };
+
+  const result = await exportBillingOffsite({
+    manifestPath,
+    env: {
+      WPTECH_AGE_RECIPIENT_FILE: recipientFile,
+      RCLONE_CONFIG: rcloneConf,
+      WPTECH_BILLING_OFFSITE_REMOTE: "wptech-gdrive:WPTech-Backups/staging-billing",
+      WPTECH_NEXTCLOUD_OFFSITE_ENABLED: "true",
+      WPTECH_NEXTCLOUD_OFFSITE_REMOTE: "wptech-cloud:WPTech-Portal/Backups/staging-billing",
+      WPTECH_OFFSITE_RETRY_DELAY_MS: "1"
+    },
+    runCommand,
+    sleep: async () => {}
+  });
+
+  assert.equal(result.backupId, id);
+  assert.equal(result.destinations.length, 2);
+  assert.equal(remoteObjects.size, 6);
 });

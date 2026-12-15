@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SyncInvoicePdfToNextcloudJob;
 use App\Models\Invoice;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
@@ -37,11 +38,18 @@ class InvoicePdfService
             @chmod($fullPath, 0600);
         }
 
+        $syncEnabled = (bool) config('nextcloud.enabled', false);
+
         $invoice->forceFill([
             'pdf_disk' => $diskName,
             'pdf_path' => $relativePath,
             'pdf_sha256' => hash('sha256', $pdfBinary),
+            'remote_sync_status' => $syncEnabled ? Invoice::SYNC_PENDING : Invoice::SYNC_DISABLED,
         ])->save();
+
+        if ($syncEnabled) {
+            SyncInvoicePdfToNextcloudJob::dispatch($invoice->id);
+        }
 
         return $relativePath;
     }

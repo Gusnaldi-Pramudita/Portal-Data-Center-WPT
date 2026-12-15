@@ -2,12 +2,14 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { createGunzip } = require("node:zlib");
 const { pipeline } = require("node:stream/promises");
 const { setTimeout: delay } = require("node:timers/promises");
-const { sha256File, verifyGzipFile } = require("./backup-utils");
+const readline = require("node:readline");
+const { isSafeTarMember, sha256File, verifyGzipFile } = require("./backup-utils");
 const {
   assertIsolatedTmpfsMounts,
   runCapture
@@ -50,6 +52,54 @@ async function verifyBillingManifest(manifestPath) {
   return { id: match[1], directory: dir, entries };
 }
 
+async function verifySafePdfArchive(archivePath) {
+  const child = spawn("tar", ["-tzf", archivePath], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  let unsafe = false;
+  let fileCount = 0;
+  child.stderr.on("data", () => {});
+  const exitPromise = new Promise((resolve, reject) => {
+    child.once("error", () => reject(new Error("tar is unavailable.")));
+    child.once("close", resolve);
+  }).then((code) => ({ code }), (error) => ({ error }));
+  const lines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  for await (const name of lines) {
+    if (!isSafeTarMember(name)) unsafe = true;
+    if (!name.endsWith("/")) fileCount += 1;
+  }
+  const exitResult = await exitPromise;
+  if (exitResult.error || exitResult.code !== 0 || unsafe) {
+    throw new Error("Billing PDF archive failed member-path validation.");
+  }
+  return fileCount;
+}
+
+async function collectMySqlStartupDiagnostics(containerId, runCommand) {
+  const parts = [];
+  try {
+    const status = await runCommand("docker", [
+      "inspect", "--format", "{{.State.Status}} (exit={{.State.ExitCode}})", containerId
+    ], { timeoutMs: 5000 });
+    parts.push(`state=${status}`);
+  } catch {
+    parts.push("state=unavailable");
+  }
+  try {
+    const logs = await runCommand("docker", [
+      "logs", "--tail", "25", containerId
+    ], { timeoutMs: 5000 });
+    const sanitized = logs
+      .split(/\r?\n/)
+      .filter((line) => /error|fatal|uninitialized|password|access denied|permission|innodb/i.test(line))
+      .slice(-5)
+      .join(" | ")
+      .slice(0, 400);
+    if (sanitized) parts.push(`diagnostics=${sanitized}`);
+  } catch {
+    // Ignore log capture errors
+  }
+  return parts.join("; ");
+}
+
 async function waitForMySqlReady({
   containerId,
   databaseName,
@@ -73,7 +123,18 @@ async function waitForMySqlReady({
       ], { timeoutMs: Math.min(10000, remainingBeforeAttempt) });
       if (selectedDatabase === databaseName) return { attempts };
     } catch {
-      // Retry until deadline
+      // Check if container exited early (e.g. missing env / startup failure)
+      try {
+        const state = await runCommand("docker", [
+          "inspect", "--format", "{{.State.Running}}", containerId
+        ], { timeoutMs: 3000 });
+        if (state === "false") {
+          const diagnostics = await collectMySqlStartupDiagnostics(containerId, runCommand);
+          throw new Error(`Isolated MySQL container exited during startup (${diagnostics}).`);
+        }
+      } catch (inspectError) {
+        if (inspectError.message.includes("exited during startup")) throw inspectError;
+      }
     }
 
     const remainingMs = deadline - now();
@@ -81,7 +142,8 @@ async function waitForMySqlReady({
     await sleep(Math.min(pollIntervalMs, remainingMs));
   }
 
-  throw new Error(`Isolated MySQL initialization timed out after ${timeoutMs} ms (${attempts} attempts).`);
+  const diagnostics = await collectMySqlStartupDiagnostics(containerId, runCommand);
+  throw new Error(`Isolated MySQL initialization timed out after ${timeoutMs} ms (${attempts} attempts; ${diagnostics}).`);
 }
 
 async function importMySqlDump(containerId, databaseName, dumpPath, spawnProcess = spawn) {
@@ -113,7 +175,9 @@ async function restoreBillingDatabaseSmoke({
   manifestPath,
   env = process.env,
   runCommand = runCapture,
-  importDump = importMySqlDump
+  importDump = importMySqlDump,
+  restorePdfArchive = true,
+  verifyPdfArchive = verifySafePdfArchive
 } = {}) {
   const databaseName = env.WPTECH_BILLING_DB_NAME || "wptech_billing_staging";
   const image = env.WPTECH_RESTORE_MYSQL_IMAGE || "mysql:8.4";
@@ -122,16 +186,25 @@ async function restoreBillingDatabaseSmoke({
   }
   const backup = await verifyBillingManifest(manifestPath);
   const sqlDump = backup.entries.find((entry) => entry.name.endsWith("-db.sql.gz"));
+  const pdfArchive = backup.entries.find((entry) => entry.name.endsWith("-pdfs.tar.gz"));
   const containerName = `wptech-billing-restore-test-${randomUUID()}`;
+  const pdfRestoreDir = path.join(os.tmpdir(), "wptech-restore-tests", `wptech-billing-pdf-${randomUUID()}`);
   let containerId;
+  let pdfRestoredCount = 0;
 
   try {
+    if (restorePdfArchive && pdfArchive) {
+      pdfRestoredCount = await verifyPdfArchive(pdfArchive.path);
+      await fsp.mkdir(pdfRestoreDir, { recursive: true, mode: 0o700 });
+      await runCommand("tar", ["-xzf", pdfArchive.path, "-C", pdfRestoreDir, "--no-same-owner", "--no-same-permissions"]);
+    }
+
     await runCommand("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
     containerId = await runCommand("docker", [
       "run", "--detach", "--rm", "--name", containerName, "--network", "none",
       "--tmpfs", "/var/lib/mysql:rw,noexec,nosuid,size=512m",
       "--tmpfs", "/run/mysqld:rw,noexec,nosuid,size=64m",
-      "--env", "MYSQL_ALLOW_EMPTY_ROOT_PASSWORD=1",
+      "--env", "MYSQL_ALLOW_EMPTY_PASSWORD=1",
       "--env", `MYSQL_DATABASE=${databaseName}`,
       image
     ]);
@@ -146,8 +219,13 @@ async function restoreBillingDatabaseSmoke({
     if (!/^\d+$/.test(invoiceCountText)) {
       throw new Error("Restored billing invoices table could not be queried.");
     }
-    return { backupId: backup.id, restoredInvoiceRows: Number(invoiceCountText) };
+    return {
+      backupId: backup.id,
+      restoredInvoiceRows: Number(invoiceCountText),
+      restoredPdfFiles: pdfRestoredCount
+    };
   } finally {
+    await fsp.rm(pdfRestoreDir, { recursive: true, force: true }).catch(() => {});
     if (containerId) {
       await runCommand("docker", ["stop", "--time", "10", containerId], { timeoutMs: 15000 })
         .catch(() => runCommand("docker", ["rm", "--force", "--volumes", containerId], { timeoutMs: 15000 }))
@@ -172,8 +250,10 @@ if (require.main === module) {
 }
 
 module.exports = {
+  collectMySqlStartupDiagnostics,
   importMySqlDump,
   restoreBillingDatabaseSmoke,
   verifyBillingManifest,
+  verifySafePdfArchive,
   waitForMySqlReady
 };

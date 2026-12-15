@@ -9,6 +9,7 @@ use App\Models\RoleMapping;
 use App\Services\EmailDeliveryService;
 use App\Services\InvoicePdfService;
 use App\Services\InvoiceService;
+use App\Services\NextcloudWebDavService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -81,17 +82,34 @@ class InvoiceController extends Controller
         return response()->json(['data' => $invoice->load(['customer', 'items', 'payments', 'emailDeliveries'])]);
     }
 
-    public function downloadPdf(Invoice $invoice, InvoicePdfService $pdfService): StreamedResponse
-    {
+    public function downloadPdf(
+        Invoice $invoice,
+        InvoicePdfService $pdfService,
+        NextcloudWebDavService $nextcloud
+    ): StreamedResponse {
         $this->authorize('downloadPdf', $invoice);
 
         $diskName = $invoice->pdf_disk ?: (string) config('billing.pdf_disk', 'billing_pdfs');
         $disk = Storage::disk($diskName);
 
-        if (! $invoice->pdf_path || ! $disk->exists($invoice->pdf_path)) {
-            $pdfService->generateAndStore($invoice);
-            $invoice->refresh();
+        if ($invoice->pdf_path && $disk->exists($invoice->pdf_path)) {
+            return $disk->download($invoice->pdf_path, "{$invoice->invoice_number}.pdf");
         }
+
+        if ($invoice->remote_sync_status === Invoice::SYNC_SYNCED && $nextcloud->isEnabled()) {
+            $binary = $nextcloud->downloadAndVerify($invoice);
+
+            return response()->streamDownload(
+                static function () use ($binary): void {
+                    echo $binary;
+                },
+                "{$invoice->invoice_number}.pdf",
+                ['Content-Type' => 'application/pdf']
+            );
+        }
+
+        $pdfService->generateAndStore($invoice);
+        $invoice->refresh();
 
         return $disk->download($invoice->pdf_path, "{$invoice->invoice_number}.pdf");
     }

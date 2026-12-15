@@ -15,6 +15,12 @@ class Invoice extends Model
     public const STATUS_OVERDUE = 'overdue';
     public const STATUS_VOID = 'void';
 
+    public const SYNC_DISABLED = 'disabled';
+    public const SYNC_PENDING = 'pending';
+    public const SYNC_SYNCING = 'syncing';
+    public const SYNC_SYNCED = 'synced';
+    public const SYNC_FAILED = 'failed';
+
     protected $fillable = [
         'invoice_number',
         'customer_id',
@@ -31,6 +37,12 @@ class Invoice extends Model
         'pdf_disk',
         'pdf_path',
         'pdf_sha256',
+        'remote_disk',
+        'remote_path',
+        'remote_sync_status',
+        'remote_sync_attempts',
+        'remote_synced_at',
+        'remote_sync_error',
         'created_by',
         'notes',
     ];
@@ -41,9 +53,11 @@ class Invoice extends Model
         'tax_idr' => 'integer',
         'total_idr' => 'integer',
         'paid_idr' => 'integer',
+        'remote_sync_attempts' => 'integer',
         'issued_at' => 'datetime',
         'due_date' => 'date',
         'paid_at' => 'datetime',
+        'remote_synced_at' => 'datetime',
     ];
 
     public function customer(): BelongsTo
