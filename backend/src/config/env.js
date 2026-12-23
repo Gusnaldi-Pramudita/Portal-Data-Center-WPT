@@ -58,6 +58,11 @@ module.exports = {
   },
   adminEmail: process.env.ADMIN_EMAIL,
   adminPassword: process.env.ADMIN_PASSWORD,
+  billingApi: {
+    url: String(process.env.BILLING_API_URL || "").replace(/\/+$/, ""),
+    sharedSecret: process.env.BILLING_INTERNAL_SECRET || "",
+    timeoutMs: Number(process.env.BILLING_API_TIMEOUT_MS || 15000)
+  },
   sessionDb: {
     host: process.env.SESSION_DB_HOST,
     port: Number(process.env.SESSION_DB_PORT) || 3306,

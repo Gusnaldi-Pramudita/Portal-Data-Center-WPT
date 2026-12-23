@@ -39,10 +39,18 @@ class InvoiceService
         ?int $taxRatePercent = null,
         ?string $notes = null,
         bool $generatePdf = true,
-        ?string $ipAddress = null
+        ?string $ipAddress = null,
+        int $discountIdr = 0,
+        string $status = Invoice::STATUS_ISSUED
     ): Invoice {
         if (count($items) === 0) {
             throw new InvalidArgumentException('Invoice must contain at least one service item.');
+        }
+        if ($discountIdr < 0) {
+            throw new InvalidArgumentException('Discount must be a non-negative integer.');
+        }
+        if (! in_array($status, [Invoice::STATUS_DRAFT, Invoice::STATUS_ISSUED], true)) {
+            throw new InvalidArgumentException('Initial invoice status must be draft or issued.');
         }
 
         $effectiveTaxRate = $taxRatePercent ?? (int) config('billing.tax_rate_percent', 11);
@@ -63,7 +71,9 @@ class InvoiceService
             $issuedAt,
             $effectiveDueDate,
             $notes,
-            $ipAddress
+            $ipAddress,
+            $discountIdr,
+            $status
         ): Invoice {
             $subtotalIdr = 0;
             $preparedItems = [];
@@ -118,8 +128,13 @@ class InvoiceService
                 ];
             }
 
-            $taxIdr = (int) round(($subtotalIdr * $effectiveTaxRate) / 100);
-            $totalIdr = $subtotalIdr + $taxIdr;
+            if ($discountIdr > $subtotalIdr) {
+                throw new InvalidArgumentException('Discount cannot exceed invoice subtotal.');
+            }
+
+            $taxableAmount = $subtotalIdr - $discountIdr;
+            $taxIdr = (int) round(($taxableAmount * $effectiveTaxRate) / 100);
+            $totalIdr = $taxableAmount + $taxIdr;
             $invoiceNumber = $this->numberService->generateNextNumber((int) $issuedAt->format('Y'));
 
             $invoice = Invoice::create([
@@ -127,12 +142,13 @@ class InvoiceService
                 'customer_id' => $customer->id,
                 'currency' => (string) config('billing.currency', 'IDR'),
                 'subtotal_idr' => $subtotalIdr,
+                'discount_idr' => $discountIdr,
                 'tax_rate_percent' => $effectiveTaxRate,
                 'tax_idr' => $taxIdr,
                 'total_idr' => $totalIdr,
                 'paid_idr' => 0,
-                'status' => Invoice::STATUS_ISSUED,
-                'issued_at' => $issuedAt,
+                'status' => $status,
+                'issued_at' => $status === Invoice::STATUS_ISSUED ? $issuedAt : null,
                 'due_date' => $effectiveDueDate,
                 'created_by' => $actor?->id,
                 'notes' => $notes,
@@ -155,7 +171,7 @@ class InvoiceService
             }
 
             $this->auditLogger->log(
-                'invoice.issued',
+                $status === Invoice::STATUS_DRAFT ? 'invoice.draft_created' : 'invoice.issued',
                 'invoice',
                 $invoice->id,
                 $actor,
@@ -163,6 +179,9 @@ class InvoiceService
                 [
                     'invoice_number' => $invoice->invoice_number,
                     'customer_id' => $invoice->customer_id,
+                    'subtotal_idr' => $invoice->subtotal_idr,
+                    'discount_idr' => $invoice->discount_idr,
+                    'tax_idr' => $invoice->tax_idr,
                     'total_idr' => $invoice->total_idr,
                     'status' => $invoice->status,
                     'item_count' => count($preparedItems),
@@ -173,10 +192,61 @@ class InvoiceService
             return $invoice->fresh(['customer', 'items']);
         });
 
-        if ($generatePdf) {
+        if ($generatePdf && $invoice->status === Invoice::STATUS_ISSUED) {
             $this->pdfService->generateAndStore($invoice);
         }
 
         return $invoice->fresh(['customer', 'items']);
+    }
+
+    public function transitionStatus(
+        Invoice $invoice,
+        string $newStatus,
+        ?User $actor = null,
+        ?string $ipAddress = null
+    ): Invoice {
+        $allowed = [
+            Invoice::STATUS_DRAFT => [Invoice::STATUS_ISSUED, Invoice::STATUS_VOID],
+            Invoice::STATUS_ISSUED => [Invoice::STATUS_OVERDUE, Invoice::STATUS_VOID],
+            Invoice::STATUS_OVERDUE => [Invoice::STATUS_VOID],
+            Invoice::STATUS_PARTIALLY_PAID => [Invoice::STATUS_OVERDUE],
+        ];
+
+        $updated = DB::transaction(function () use ($invoice, $newStatus, $actor, $ipAddress, $allowed): Invoice {
+            $locked = Invoice::query()->where('id', $invoice->id)->lockForUpdate()->firstOrFail();
+            $previousStatus = $locked->status;
+
+            if ($previousStatus === $newStatus) {
+                return $locked;
+            }
+
+            $validTargets = $allowed[$previousStatus] ?? [];
+            if (! in_array($newStatus, $validTargets, true)) {
+                throw new InvalidArgumentException("Invalid invoice status transition from {$previousStatus} to {$newStatus}.");
+            }
+
+            $locked->forceFill([
+                'status' => $newStatus,
+                'issued_at' => $newStatus === Invoice::STATUS_ISSUED && ! $locked->issued_at ? now() : $locked->issued_at,
+            ])->save();
+
+            $this->auditLogger->log(
+                'invoice.status_changed',
+                'invoice',
+                $locked->id,
+                $actor,
+                ['status' => $previousStatus],
+                ['status' => $newStatus],
+                $ipAddress
+            );
+
+            return $locked->fresh(['customer', 'items', 'payments']);
+        });
+
+        if ($updated->status === Invoice::STATUS_ISSUED || $updated->status === Invoice::STATUS_VOID) {
+            $this->pdfService->generateAndStore($updated);
+        }
+
+        return $updated->fresh(['customer', 'items', 'payments']);
     }
 }

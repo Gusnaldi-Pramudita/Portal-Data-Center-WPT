@@ -87,6 +87,12 @@
             <td>Subtotal</td>
             <td class="right">Rp {{ number_format($invoice->subtotal_idr, 0, ',', '.') }}</td>
         </tr>
+        @if(($invoice->discount_idr ?? 0) > 0)
+        <tr>
+            <td>Diskon</td>
+            <td class="right">- Rp {{ number_format($invoice->discount_idr, 0, ',', '.') }}</td>
+        </tr>
+        @endif
         <tr>
             <td>PPN ({{ $invoice->tax_rate_percent }}%)</td>
             <td class="right">Rp {{ number_format($invoice->tax_idr, 0, ',', '.') }}</td>

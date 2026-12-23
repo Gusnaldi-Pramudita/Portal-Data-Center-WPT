@@ -26,6 +26,7 @@ class Invoice extends Model
         'customer_id',
         'currency',
         'subtotal_idr',
+        'discount_idr',
         'tax_rate_percent',
         'tax_idr',
         'total_idr',
@@ -49,6 +50,7 @@ class Invoice extends Model
 
     protected $casts = [
         'subtotal_idr' => 'integer',
+        'discount_idr' => 'integer',
         'tax_rate_percent' => 'integer',
         'tax_idr' => 'integer',
         'total_idr' => 'integer',

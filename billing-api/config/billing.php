@@ -10,4 +10,5 @@ return [
     'default_due_days' => (int) env('BILLING_DEFAULT_DUE_DAYS', 14),
     'pdf_disk' => env('BILLING_PDF_DISK', 'billing_pdfs'),
     'legacy_portal_json_path' => env('BILLING_LEGACY_PORTAL_JSON', base_path('../data/portal.json')),
+    'internal_shared_secret' => env('BILLING_INTERNAL_SHARED_SECRET', ''),
 ];

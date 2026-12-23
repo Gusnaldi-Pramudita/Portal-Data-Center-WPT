@@ -11,6 +11,7 @@ const invoices = require("../controllers/invoiceController");
 const auth = require("../controllers/authController");
 const settings = require("../controllers/settingsController");
 const arrivals = require("../controllers/arrivalController");
+const billingProxy = require("../controllers/billingProxyController");
 const router = express.Router();
 
 router.use(requireAuth, requireInternal);
@@ -40,5 +41,22 @@ router.patch("/users/:id", requireRole("admin"), requireJsonObject, auth.updateU
 router.get("/settings/email", requireRole("admin"), settings.emailSettings);
 router.put("/settings/email", requireRole("admin"), requireJsonObject, settings.updateEmailSettings);
 router.post("/settings/email/test", requireRole("admin"), requireJsonObject, settings.testEmail);
+
+router.get("/billing/summary", billingProxy.summary);
+router.get("/billing/customers", billingProxy.listCustomers);
+router.post("/billing/customers", requireRole("admin"), requireJsonObject, billingProxy.createCustomer);
+router.patch("/billing/customers/:id", requireRole("admin"), requireJsonObject, billingProxy.updateCustomer);
+router.get("/billing/service-plans", billingProxy.listServicePlans);
+router.post("/billing/service-plans", requireRole("admin"), requireJsonObject, billingProxy.createServicePlan);
+router.patch("/billing/service-plans/:id", requireRole("admin"), requireJsonObject, billingProxy.updateServicePlan);
+router.get("/billing/subscriptions", billingProxy.listSubscriptions);
+router.post("/billing/subscriptions", requireRole("admin"), requireJsonObject, billingProxy.createSubscription);
+router.patch("/billing/subscriptions/:id", requireRole("admin"), requireJsonObject, billingProxy.updateSubscription);
+router.get("/billing/invoices", billingProxy.listInvoices);
+router.get("/billing/invoices/:id", billingProxy.getInvoice);
+router.post("/billing/invoices", requireRole("admin"), requireJsonObject, billingProxy.createInvoice);
+router.patch("/billing/invoices/:id/status", requireRole("admin"), requireJsonObject, billingProxy.transitionInvoiceStatus);
+router.post("/billing/invoices/:id/payments", requireRole("admin"), requireJsonObject, billingProxy.recordPayment);
+router.get("/billing/invoices/:id/pdf", billingProxy.downloadInvoicePdf);
 
 module.exports = router;

@@ -15,6 +15,7 @@ const internalNav = [
   { to: "/admin/approvals", label: "Persetujuan", icon: "approval" },
   { to: "/admin/arrivals", label: "Kedatangan", icon: "users" },
   { section: "KEUANGAN & AKSES" },
+  { to: "/admin/billing", label: "Billing Laravel", icon: "invoice" },
   { to: "/admin/invoices", label: "Invoice", icon: "invoice" },
   { to: "/admin/activity", label: "Audit aktivitas", icon: "activity" },
   { to: "/admin/users", label: "Pengguna & akses", icon: "users", adminOnly: true },
