@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatDate, formatMoney } from "../../api.js";
 import {
   Button,
+  ConfirmDialog,
   DataTable,
+  ErrorState,
   FormModal,
   InlineNotice,
   Modal,
@@ -15,12 +17,12 @@ import {
 } from "../../components/ui/index.jsx";
 
 const INVOICE_STATUS_LABELS = {
-  draft: "Draft",
-  issued: "Terbit",
+  draft: "Draf",
+  issued: "Diterbitkan",
   partially_paid: "Sebagian",
   paid: "Lunas",
-  overdue: "Terlambat",
-  void: "Batal"
+  overdue: "Jatuh Tempo",
+  void: "Dibatalkan"
 };
 
 const CATEGORY_LABELS = {
@@ -29,6 +31,13 @@ const CATEGORY_LABELS = {
   cloud_vps: "Cloud / VPS",
   bandwidth: "Bandwidth",
   addon: "Layanan Tambahan"
+};
+
+const CYCLE_LABELS = {
+  monthly: "Bulanan",
+  quarterly: "Triwulan",
+  annual: "Tahunan",
+  one_time: "Sekali Bayar"
 };
 
 const PAYMENT_METHODS = [
@@ -55,6 +64,7 @@ export default function BillingMvpPage() {
   const [customerSearch, setCustomerSearch] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("latest");
 
   const [createCustomerOpen, setCreateCustomerOpen] = useState(false);
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
@@ -67,6 +77,8 @@ export default function BillingMvpPage() {
   const [paymentRef, setPaymentRef] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [busyAction, setBusyAction] = useState(false);
+  const [confirmVoidOpen, setConfirmVoidOpen] = useState(false);
+  const [confirmPaymentOpen, setConfirmPaymentOpen] = useState(false);
 
   const [invoiceForm, setInvoiceForm] = useState({
     customer_id: "",
@@ -118,7 +130,7 @@ export default function BillingMvpPage() {
 
   const filteredInvoices = useMemo(() => {
     const q = invoiceSearch.trim().toLowerCase();
-    return invoices.filter((inv) => {
+    const list = invoices.filter((inv) => {
       if (statusFilter !== "all" && inv.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -127,7 +139,14 @@ export default function BillingMvpPage() {
         inv.customer?.billing_email?.toLowerCase().includes(q)
       );
     });
-  }, [invoices, invoiceSearch, statusFilter]);
+    if (sortBy === "due_asc") {
+      return [...list].sort((a, b) => String(a.due_date || "").localeCompare(String(b.due_date || "")));
+    }
+    if (sortBy === "amount_desc") {
+      return [...list].sort((a, b) => Number(b.total_idr || 0) - Number(a.total_idr || 0));
+    }
+    return list;
+  }, [invoices, invoiceSearch, statusFilter, sortBy]);
 
   async function handleCreateCustomer(values) {
     await api("/api/internal/billing/customers", {
@@ -215,6 +234,7 @@ export default function BillingMvpPage() {
 
   async function handleCreateInvoice(event) {
     event.preventDefault();
+    if (busyAction) return;
     setBusyAction(true);
     try {
       const payload = {
@@ -248,7 +268,7 @@ export default function BillingMvpPage() {
       const res = await api(`/api/internal/billing/invoices/${invoiceId}`);
       const detail = res?.data || res;
       setSelectedInvoice(detail);
-      const due = Math.max(0, (detail?.total_idr || 0) - (detail?.paid_idr || 0));
+      const due = Math.max(0, Number(detail?.total_idr || 0) - Number(detail?.paid_idr || 0));
       setPaymentAmount(String(due));
       setPaymentRef("");
       setPaymentNotes("");
@@ -260,9 +280,14 @@ export default function BillingMvpPage() {
     }
   }
 
-  async function handleRecordPayment(event) {
+  function requestPaymentSubmit(event) {
     event.preventDefault();
-    if (!selectedInvoice?.id) return;
+    if (!selectedInvoice?.id || busyAction) return;
+    setConfirmPaymentOpen(true);
+  }
+
+  async function confirmRecordPayment() {
+    if (!selectedInvoice?.id || busyAction) return;
     setBusyAction(true);
     try {
       const res = await api(`/api/internal/billing/invoices/${selectedInvoice.id}/payments`, {
@@ -275,6 +300,7 @@ export default function BillingMvpPage() {
         }
       });
       setSelectedInvoice(res?.invoice || selectedInvoice);
+      setConfirmPaymentOpen(false);
       show("Pembayaran manual berhasil dicatat.");
       await loadAll();
     } catch (err) {
@@ -285,7 +311,7 @@ export default function BillingMvpPage() {
   }
 
   async function handleStatusTransition(nextStatus) {
-    if (!selectedInvoice?.id) return;
+    if (!selectedInvoice?.id || busyAction) return;
     setBusyAction(true);
     try {
       const res = await api(`/api/internal/billing/invoices/${selectedInvoice.id}/status`, {
@@ -293,6 +319,7 @@ export default function BillingMvpPage() {
         body: { status: nextStatus }
       });
       setSelectedInvoice(res?.data || selectedInvoice);
+      setConfirmVoidOpen(false);
       show(`Status invoice diperbarui menjadi ${mapInvoiceStatusLabel(nextStatus)}.`);
       await loadAll();
     } catch (err) {
@@ -324,11 +351,50 @@ export default function BillingMvpPage() {
       )
     },
     { key: "billing_email", label: "EMAIL BILLING" },
-    { key: "tax_id_npwp", label: "NPWP", render: (row) => row.tax_id_npwp || "-" },
+    { key: "tax_id_npwp", label: "NPWP", render: (row) => row.tax_id_npwp || "—" },
     {
       key: "status",
       label: "STATUS",
       render: (row) => <StatusBadge value={row.status === "active" ? "Aktif" : row.status} />
+    }
+  ];
+
+  const planColumns = [
+    { key: "code", label: "KODE" },
+    {
+      key: "name",
+      label: "PAKET LAYANAN",
+      render: (row) => (
+        <div>
+          <strong>{row.name}</strong>
+          {row.description && <small className="cell-sub">{row.description}</small>}
+        </div>
+      )
+    },
+    {
+      key: "category",
+      label: "KATEGORI",
+      render: (row) => CATEGORY_LABELS[row.category] || row.category
+    },
+    {
+      key: "billing_cycle",
+      label: "SIKLUS",
+      render: (row) => CYCLE_LABELS[row.billing_cycle] || row.billing_cycle
+    },
+    {
+      key: "base_price_idr",
+      label: "TARIF DASAR",
+      render: (row) => (
+        <span>
+          <strong>{formatMoney(row.base_price_idr)}</strong>
+          <small className="cell-sub">per {row.unit_label || "unit"}</small>
+        </span>
+      )
+    },
+    {
+      key: "is_active",
+      label: "STATUS",
+      render: (row) => <StatusBadge value={row.is_active ? "Aktif" : "Dibatalkan"} />
     }
   ];
 
@@ -345,7 +411,7 @@ export default function BillingMvpPage() {
       render: (row) =>
         row.service_plan
           ? `${row.service_plan.name} (${CATEGORY_LABELS[row.service_plan.category] || row.service_plan.category})`
-          : "-"
+          : "—"
     },
     { key: "quantity", label: "QTY" },
     {
@@ -372,18 +438,19 @@ export default function BillingMvpPage() {
       label: "PELANGGAN",
       render: (row) => (
         <div>
-          <strong>{row.customer?.company_name || "-"}</strong>
+          <strong>{row.customer?.company_name || "—"}</strong>
           <small className="cell-sub">{row.customer?.billing_email || ""}</small>
         </div>
       )
     },
-    { key: "total_idr", label: "TOTAL", render: (row) => formatMoney(row.total_idr) },
+    { key: "issued_at", label: "DITERBITKAN", render: (row) => formatDate(row.issued_at || row.created_at) },
+    { key: "due_date", label: "JATUH TEMPO", render: (row) => formatDate(row.due_date) },
+    { key: "total_idr", label: "TOTAL", render: (row) => <strong>{formatMoney(row.total_idr)}</strong> },
     {
       key: "balance_due_idr",
       label: "SISA TAGIHAN",
-      render: (row) => formatMoney(Math.max(0, (row.total_idr || 0) - (row.paid_idr || 0)))
+      render: (row) => formatMoney(Math.max(0, Number(row.total_idr || 0) - Number(row.paid_idr || 0)))
     },
-    { key: "due_date", label: "JATUH TEMPO", render: (row) => formatDate(row.due_date) },
     {
       key: "status",
       label: "STATUS",
@@ -393,7 +460,7 @@ export default function BillingMvpPage() {
       key: "actions",
       label: "AKSI",
       render: (row) => (
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div className="button-row">
           <Button variant="secondary" onClick={() => openInvoiceDetail(row.id)}>
             Detail
           </Button>
@@ -403,7 +470,7 @@ export default function BillingMvpPage() {
             target="_blank"
             rel="noreferrer"
           >
-            PDF
+            PDF ↓
           </a>
         </div>
       )
@@ -420,19 +487,19 @@ export default function BillingMvpPage() {
       <PageHeading
         eyebrow="INTERNAL / BILLING LARAVEL"
         title="Billing & Manajemen Invoice"
-        description="Kelola pelanggan, katalog layanan Data Center, langganan, invoice multi-item, pembayaran manual, dan PDF privat."
+        description="Kelola pelanggan, katalog layanan Data Center, langganan, invoice multi-item, pencatatan pembayaran manual, dan PDF privat."
         action={
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <Button variant="secondary" icon="plus" onClick={() => setCreateCustomerOpen(true)}>
+          <div className="dashboard-quick-actions">
+            <Button variant="secondary" icon="plus" onClick={() => setCreateCustomerOpen(true)} disabled={Boolean(error)}>
               Pelanggan
             </Button>
-            <Button variant="secondary" icon="plus" onClick={() => setCreatePlanOpen(true)}>
+            <Button variant="secondary" icon="plus" onClick={() => setCreatePlanOpen(true)} disabled={Boolean(error)}>
               Paket Layanan
             </Button>
-            <Button variant="secondary" icon="plus" onClick={() => setCreateSubOpen(true)}>
+            <Button variant="secondary" icon="plus" onClick={() => setCreateSubOpen(true)} disabled={Boolean(error)}>
               Langganan
             </Button>
-            <Button icon="plus" onClick={() => setCreateInvoiceOpen(true)}>
+            <Button icon="plus" onClick={() => setCreateInvoiceOpen(true)} disabled={Boolean(error)}>
               Buat Invoice
             </Button>
           </div>
@@ -440,60 +507,108 @@ export default function BillingMvpPage() {
       />
 
       {error && (
-        <InlineNotice tone="error">
-          {error} Pastikan BILLING_API_URL dan BILLING_INTERNAL_SECRET sudah dikonfigurasi di backend Express.
-        </InlineNotice>
+        <ErrorState
+          title="Koneksi Billing Laravel belum tersedia"
+          message={`${error} Pastikan BILLING_API_URL dan BILLING_INTERNAL_SECRET sudah dikonfigurasi pada backend Express.`}
+          onRetry={loadAll}
+        />
       )}
 
       {summary && (
-        <section className="stats-grid">
-          <StatCard
-            label="Pelanggan Aktif"
-            value={summary.active_customers ?? 0}
-            note="Akun billing aktif"
-            icon="users"
-            tone="blue"
-          />
-          <StatCard
-            label="Langganan Aktif"
-            value={summary.active_subscriptions ?? 0}
-            note="Layanan Data Center berjalan"
-            icon="grid"
-            tone="green"
-          />
-          <StatCard
-            label="Total Piutang Aktif"
-            value={formatMoney(summary.outstanding_idr ?? 0)}
-            note={`${unpaidCount} invoice belum lunas`}
-            icon="invoice"
-            tone="amber"
-          />
-          <StatCard
-            label="Total Terbayar"
-            value={formatMoney(summary.total_paid_idr ?? 0)}
-            note={`${summary.invoice_counts?.overdue ?? 0} invoice terlambat`}
-            icon="check"
-            tone="green"
-          />
-        </section>
+        <>
+          <section className="stats-grid">
+            <StatCard
+              label="Pelanggan aktif"
+              value={summary.active_customers ?? 0}
+              note="Akun billing aktif"
+              icon="users"
+              tone="blue"
+            />
+            <StatCard
+              label="Langganan aktif"
+              value={summary.active_subscriptions ?? 0}
+              note="Layanan Data Center berjalan"
+              icon="grid"
+              tone="green"
+            />
+            <StatCard
+              label="Total piutang aktif"
+              value={formatMoney(summary.outstanding_idr ?? 0)}
+              note={`${unpaidCount} invoice belum lunas`}
+              icon="invoice"
+              tone="amber"
+            />
+            <StatCard
+              label="Total terbayar"
+              value={formatMoney(summary.total_paid_idr ?? 0)}
+              note={`${summary.invoice_counts?.overdue ?? 0} invoice jatuh tempo`}
+              icon="check"
+              tone="green"
+            />
+          </section>
+
+          <section className="billing-distribution-bar" aria-label="Distribusi status invoice">
+            {Object.entries(INVOICE_STATUS_LABELS).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`distribution-pill ${statusFilter === key ? "is-active" : ""}`}
+                onClick={() => {
+                  setTab("invoices");
+                  setStatusFilter((prev) => (prev === key ? "all" : key));
+                }}
+              >
+                <span>{label}</span>
+                <strong>{summary.invoice_counts?.[key] ?? 0}</strong>
+              </button>
+            ))}
+          </section>
+        </>
       )}
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <Button variant={tab === "invoices" ? "primary" : "secondary"} onClick={() => setTab("invoices")}>
+          <div className="filter-buttons" role="tablist" aria-label="Modul Billing">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "invoices"}
+              className={tab === "invoices" ? "filter-active" : ""}
+              onClick={() => setTab("invoices")}
+            >
               Invoice ({invoices.length})
-            </Button>
-            <Button variant={tab === "customers" ? "primary" : "secondary"} onClick={() => setTab("customers")}>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "customers"}
+              className={tab === "customers" ? "filter-active" : ""}
+              onClick={() => setTab("customers")}
+            >
               Pelanggan ({customers.length})
-            </Button>
-            <Button variant={tab === "subscriptions" ? "primary" : "secondary"} onClick={() => setTab("subscriptions")}>
-              Layanan Pelanggan ({subscriptions.length})
-            </Button>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "subscriptions"}
+              className={tab === "subscriptions" ? "filter-active" : ""}
+              onClick={() => setTab("subscriptions")}
+            >
+              Langganan ({subscriptions.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "plans"}
+              className={tab === "plans" ? "filter-active" : ""}
+              onClick={() => setTab("plans")}
+            >
+              Paket Layanan ({plans.length})
+            </button>
           </div>
 
           {tab === "invoices" && (
-            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+            <div className="toolbar-controls">
               <select
                 className="table-select"
                 aria-label="Filter status invoice"
@@ -501,12 +616,21 @@ export default function BillingMvpPage() {
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <option value="all">Semua status</option>
-                <option value="draft">Draft</option>
-                <option value="issued">Terbit</option>
-                <option value="partially_paid">Sebagian</option>
-                <option value="paid">Lunas</option>
-                <option value="overdue">Terlambat</option>
-                <option value="void">Batal</option>
+                {Object.entries(INVOICE_STATUS_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="table-select"
+                aria-label="Urutkan invoice"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+              >
+                <option value="latest">Terbaru</option>
+                <option value="due_asc">Jatuh tempo terdekat</option>
+                <option value="amount_desc">Nominal tertinggi</option>
               </select>
               <SearchBox value={invoiceSearch} onChange={setInvoiceSearch} placeholder="Cari nomor / pelanggan..." />
             </div>
@@ -523,8 +647,10 @@ export default function BillingMvpPage() {
           <DataTable columns={invoiceColumns} rows={filteredInvoices} empty="Belum ada invoice billing." />
         ) : tab === "customers" ? (
           <DataTable columns={customerColumns} rows={filteredCustomers} empty="Belum ada pelanggan terdaftar." />
-        ) : (
+        ) : tab === "subscriptions" ? (
           <DataTable columns={subscriptionColumns} rows={subscriptions} empty="Belum ada layanan pelanggan." />
+        ) : (
+          <DataTable columns={planColumns} rows={plans} empty="Belum ada paket layanan Data Center." />
         )}
       </section>
 
@@ -562,12 +688,7 @@ export default function BillingMvpPage() {
               name: "billing_cycle",
               label: "Siklus Tagihan",
               type: "select",
-              options: [
-                { value: "monthly", label: "Bulanan" },
-                { value: "quarterly", label: "Triwulan" },
-                { value: "annual", label: "Tahunan" },
-                { value: "one_time", label: "Sekali Bayar" }
-              ]
+              options: Object.entries(CYCLE_LABELS).map(([value, label]) => ({ value, label }))
             },
             { name: "base_price_idr", label: "Harga Dasar (IDR)", type: "number", min: 1, step: 1 },
             { name: "description", label: "Deskripsi (Opsional)", type: "textarea", required: false }
@@ -629,7 +750,7 @@ export default function BillingMvpPage() {
               </select>
             </label>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px" }}>
+            <div className="form-grid-3">
               <label>
                 Jatuh Tempo
                 <input
@@ -668,13 +789,13 @@ export default function BillingMvpPage() {
                 value={invoiceForm.status}
                 onChange={(e) => setInvoiceForm((p) => ({ ...p, status: e.target.value }))}
               >
-                <option value="issued">Terbit (Issued)</option>
-                <option value="draft">Draft</option>
+                <option value="issued">Diterbitkan</option>
+                <option value="draft">Draf</option>
               </select>
             </label>
 
             <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <strong>Item Layanan</strong>
                 <Button type="button" variant="secondary" onClick={addInvoiceItemRow}>
                   + Tambah Item
@@ -683,6 +804,7 @@ export default function BillingMvpPage() {
               {invoiceForm.items.map((item, idx) => (
                 <div key={idx} className="invoice-item-row">
                   <select
+                    aria-label={`Paket layanan item ${idx + 1}`}
                     value={item.service_plan_id}
                     onChange={(e) => updateInvoiceItemRow(idx, { service_plan_id: e.target.value })}
                   >
@@ -695,6 +817,7 @@ export default function BillingMvpPage() {
                   </select>
                   <input
                     required
+                    aria-label={`Deskripsi item ${idx + 1}`}
                     placeholder="Deskripsi item"
                     value={item.description}
                     onChange={(e) => updateInvoiceItemRow(idx, { description: e.target.value })}
@@ -703,6 +826,7 @@ export default function BillingMvpPage() {
                     type="number"
                     min="1"
                     required
+                    aria-label={`Kuantitas item ${idx + 1}`}
                     value={item.quantity}
                     onChange={(e) => updateInvoiceItemRow(idx, { quantity: e.target.value })}
                   />
@@ -710,23 +834,41 @@ export default function BillingMvpPage() {
                     type="number"
                     min="1"
                     required
+                    aria-label={`Harga IDR item ${idx + 1}`}
                     placeholder="Harga IDR"
                     value={item.unit_price_idr}
                     onChange={(e) => updateInvoiceItemRow(idx, { unit_price_idr: e.target.value })}
                   />
-                  <Button type="button" variant="secondary" onClick={() => removeInvoiceItemRow(idx)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={`Hapus item ${idx + 1}`}
+                    onClick={() => removeInvoiceItemRow(idx)}
+                  >
                     ×
                   </Button>
                 </div>
               ))}
             </div>
 
-            <InlineNotice>
-              Subtotal: <strong>{formatMoney(invoiceSubtotalPreview)}</strong> · Diskon:{" "}
-              <strong>{formatMoney(invoiceDiscountPreview)}</strong> · PPN:{" "}
-              <strong>{formatMoney(invoiceTaxPreview)}</strong> · Total:{" "}
-              <strong>{formatMoney(invoiceTotalPreview)}</strong>
-            </InlineNotice>
+            <div className="financial-summary-box">
+              <div>
+                <span>Subtotal</span>
+                <strong>{formatMoney(invoiceSubtotalPreview)}</strong>
+              </div>
+              <div>
+                <span>Diskon</span>
+                <strong>- {formatMoney(invoiceDiscountPreview)}</strong>
+              </div>
+              <div>
+                <span>PPN ({invoiceForm.tax_rate_percent || 0}%)</span>
+                <strong>{formatMoney(invoiceTaxPreview)}</strong>
+              </div>
+              <div className="financial-total-row">
+                <span>Estimasi Total</span>
+                <strong>{formatMoney(invoiceTotalPreview)}</strong>
+              </div>
+            </div>
 
             <div className="modal-actions">
               <Button type="button" variant="secondary" onClick={() => setCreateInvoiceOpen(false)}>
@@ -748,14 +890,25 @@ export default function BillingMvpPage() {
           {detailLoading ? (
             <TableSkeleton rows={4} columns={3} />
           ) : (
-            <div style={{ display: "grid", gap: "12px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <div className="detail-stack">
+              <div className="detail-header-row">
                 <div>
                   <strong>{selectedInvoice.customer?.company_name}</strong>
                   <div className="cell-sub">{selectedInvoice.customer?.billing_email}</div>
                 </div>
                 <StatusBadge value={mapInvoiceStatusLabel(selectedInvoice.status)} />
               </div>
+
+              <dl className="detail-kv-grid">
+                <div>
+                  <dt>Tanggal Terbit</dt>
+                  <dd>{formatDate(selectedInvoice.issued_at || selectedInvoice.created_at)}</dd>
+                </div>
+                <div>
+                  <dt>Jatuh Tempo</dt>
+                  <dd>{formatDate(selectedInvoice.due_date)}</dd>
+                </div>
+              </dl>
 
               <div className="table-scroll">
                 <table>
@@ -780,110 +933,147 @@ export default function BillingMvpPage() {
                 </table>
               </div>
 
-              <InlineNotice>
-                Subtotal: <strong>{formatMoney(selectedInvoice.subtotal_idr || 0)}</strong> · Diskon:{" "}
-                <strong>{formatMoney(selectedInvoice.discount_idr || 0)}</strong> · PPN:{" "}
-                <strong>{formatMoney(selectedInvoice.tax_idr || 0)}</strong> · Total:{" "}
-                <strong>{formatMoney(selectedInvoice.total_idr || 0)}</strong> · Sisa:{" "}
-                <strong>
-                  {formatMoney(Math.max(0, (selectedInvoice.total_idr || 0) - (selectedInvoice.paid_idr || 0)))}
-                </strong>
-              </InlineNotice>
+              <div className="financial-summary-box">
+                <div>
+                  <span>Subtotal</span>
+                  <strong>{formatMoney(selectedInvoice.subtotal_idr || 0)}</strong>
+                </div>
+                <div>
+                  <span>Diskon</span>
+                  <strong>- {formatMoney(selectedInvoice.discount_idr || 0)}</strong>
+                </div>
+                <div>
+                  <span>PPN</span>
+                  <strong>{formatMoney(selectedInvoice.tax_idr || 0)}</strong>
+                </div>
+                <div>
+                  <span>Sudah Dibayar</span>
+                  <strong>{formatMoney(selectedInvoice.paid_idr || 0)}</strong>
+                </div>
+                <div className="financial-total-row">
+                  <span>Sisa Tagihan</span>
+                  <strong>
+                    {formatMoney(Math.max(0, Number(selectedInvoice.total_idr || 0) - Number(selectedInvoice.paid_idr || 0)))}
+                  </strong>
+                </div>
+              </div>
 
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <div className="button-row" style={{ flexWrap: "wrap", gap: "8px" }}>
                 <a
-                  className="download-link"
+                  className="button button-secondary"
                   href={`/api/internal/billing/invoices/${encodeURIComponent(selectedInvoice.id)}/pdf`}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Unduh PDF Privat
+                  Unduh PDF Privat ↓
                 </a>
                 {selectedInvoice.status === "draft" && (
-                  <Button variant="secondary" disabled={busyAction} onClick={() => handleStatusTransition("issued")}>
+                  <Button variant="primary" disabled={busyAction} onClick={() => handleStatusTransition("issued")}>
                     Terbitkan Invoice
                   </Button>
                 )}
                 {(selectedInvoice.status === "issued" || selectedInvoice.status === "partially_paid") && (
                   <Button variant="secondary" disabled={busyAction} onClick={() => handleStatusTransition("overdue")}>
-                    Tandai Terlambat
+                    Tandai Jatuh Tempo
                   </Button>
                 )}
                 {["draft", "issued", "overdue"].includes(selectedInvoice.status) &&
                   (selectedInvoice.paid_idr || 0) === 0 && (
-                    <Button variant="secondary" disabled={busyAction} onClick={() => handleStatusTransition("void")}>
+                    <Button variant="reject" disabled={busyAction} onClick={() => setConfirmVoidOpen(true)}>
                       Batalkan (Void)
                     </Button>
                   )}
               </div>
 
-              {Math.max(0, (selectedInvoice.total_idr || 0) - (selectedInvoice.paid_idr || 0)) > 0 &&
+              {Math.max(0, Number(selectedInvoice.total_idr || 0) - Number(selectedInvoice.paid_idr || 0)) > 0 &&
                 !["void", "draft"].includes(selectedInvoice.status) && (
-                <form className="modal-form" onSubmit={handleRecordPayment}>
-                  <strong>Catat Pembayaran Manual</strong>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                    <label>
-                      Nominal (IDR)
-                      <input
-                        type="number"
-                        min="1"
-                        max={Math.max(0, (selectedInvoice.total_idr || 0) - (selectedInvoice.paid_idr || 0))}
-                        required
-                        value={paymentAmount}
-                        onChange={(e) => setPaymentAmount(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Metode
-                      <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                        {PAYMENT_METHODS.map((m) => (
-                          <option key={m.value} value={m.value}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                    <label>
-                      No. Referensi
-                      <input
-                        placeholder="TRX-..."
-                        value={paymentRef}
-                        onChange={(e) => setPaymentRef(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Catatan
-                      <input
-                        placeholder="Opsional"
-                        value={paymentNotes}
-                        onChange={(e) => setPaymentNotes(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <Button type="submit" disabled={busyAction}>
-                    {busyAction ? "Memproses..." : "Catat Pembayaran"}
-                  </Button>
-                </form>
-              )}
+                  <form className="modal-form" onSubmit={requestPaymentSubmit}>
+                    <strong>Catat Pembayaran Manual</strong>
+                    <div className="form-grid-2">
+                      <label>
+                        Nominal (IDR)
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.max(0, Number(selectedInvoice.total_idr || 0) - Number(selectedInvoice.paid_idr || 0))}
+                          required
+                          value={paymentAmount}
+                          onChange={(e) => setPaymentAmount(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Metode
+                        <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                          {PAYMENT_METHODS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="form-grid-2">
+                      <label>
+                        No. Referensi
+                        <input placeholder="TRX-..." value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} />
+                      </label>
+                      <label>
+                        Catatan
+                        <input placeholder="Opsional" value={paymentNotes} onChange={(e) => setPaymentNotes(e.target.value)} />
+                      </label>
+                    </div>
+                    <Button type="submit" disabled={busyAction}>
+                      {busyAction ? "Memproses..." : "Catat Pembayaran"}
+                    </Button>
+                  </form>
+                )}
 
               {(selectedInvoice.payments || []).length > 0 && (
                 <div>
-                  <strong>Riwayat Pembayaran</strong>
-                  <ul>
+                  <strong style={{ display: "block", marginBottom: "8px", color: "var(--color-ink)" }}>
+                    Riwayat Pembayaran
+                  </strong>
+                  <div className="stack-list" style={{ padding: 0 }}>
                     {selectedInvoice.payments.map((pay) => (
-                      <li key={pay.id}>
-                        {formatDate(pay.paid_at)} — {formatMoney(pay.amount_idr)} ({pay.payment_method}
-                        {pay.reference_number ? ` · ${pay.reference_number}` : ""})
-                      </li>
+                      <div className="list-row" key={pay.id}>
+                        <span className="list-indicator" />
+                        <div className="list-row-copy">
+                          <strong>{formatMoney(pay.amount_idr)}</strong>
+                          <small>
+                            {formatDate(pay.paid_at)} · {pay.payment_method}
+                            {pay.reference_number ? ` · Ref: ${pay.reference_number}` : ""}
+                          </small>
+                        </div>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               )}
             </div>
           )}
         </Modal>
+      )}
+
+      {confirmVoidOpen && selectedInvoice && (
+        <ConfirmDialog
+          title="Batalkan invoice ini?"
+          message={`Invoice ${selectedInvoice.invoice_number} akan diubah menjadi Dibatalkan (Void) dan dicatat pada audit log. Tindakan ini tidak dapat dibatalkan.`}
+          confirmLabel="Ya, batalkan invoice"
+          onConfirm={() => handleStatusTransition("void")}
+          onClose={() => setConfirmVoidOpen(false)}
+          busy={busyAction}
+        />
+      )}
+
+      {confirmPaymentOpen && selectedInvoice && (
+        <ConfirmDialog
+          title="Konfirmasi pencatatan pembayaran"
+          message={`Catat pembayaran manual sebesar ${formatMoney(Number(paymentAmount || 0))} untuk invoice ${selectedInvoice.invoice_number}?`}
+          confirmLabel="Ya, catat pembayaran"
+          onConfirm={confirmRecordPayment}
+          onClose={() => setConfirmPaymentOpen(false)}
+          busy={busyAction}
+        />
       )}
 
       <Toast />

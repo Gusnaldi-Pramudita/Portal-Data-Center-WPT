@@ -2023,6 +2023,8 @@ td strong {
 
 .filter-buttons {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--color-border);
@@ -2158,6 +2160,113 @@ td strong {
 @media (max-width: 760px) {
   .detail-kv-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phase 5.5 — Enterprise Billing, Invoice & Payment UI */
+.badge-slate {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+}
+
+.billing-distribution-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.distribution-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.distribution-pill:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.distribution-pill.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+}
+
+.distribution-pill strong {
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.financial-summary-box {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--wpt-slate-50);
+}
+
+.financial-summary-box > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.financial-summary-box strong {
+  color: var(--color-ink);
+}
+
+.financial-total-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-strong);
+  font-size: var(--text-sm) !important;
+  color: var(--color-ink) !important;
+  font-weight: 700;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1120px) {
+  .billing-distribution-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .billing-distribution-bar,
+  .form-grid-2,
+  .form-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar-controls,
+  .toolbar-controls .search-box {
+    width: 100%;
+    max-width: 100%;
   }
 }
 

@@ -91,11 +91,13 @@ export function StatCard({ label, value, note, icon, tone = "blue" }) {
 export function StatusBadge({ value }) {
   const tone = ["Aktif", "Selesai", "Disetujui", "Lunas", "Terbit"].includes(value)
     ? "green"
-    : ["Dalam proses", "Diproses"].includes(value)
+    : ["Diterbitkan", "Dalam proses", "Diproses"].includes(value)
       ? "blue"
-      : ["Ditolak", "Terlambat"].includes(value)
+      : ["Ditolak", "Terlambat", "Jatuh Tempo"].includes(value)
         ? "red"
-        : "amber";
+        : ["Draf", "Dibatalkan", "Void"].includes(value)
+          ? "slate"
+          : "amber";
   return <span className={`status-badge badge-${tone}`}><i />{value}</span>;
 }
 
