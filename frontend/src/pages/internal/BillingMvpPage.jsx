@@ -446,7 +446,7 @@ export default function BillingMvpPage() {
       )}
 
       {summary && (
-        <section className="stat-grid">
+        <section className="stats-grid">
           <StatCard
             label="Pelanggan Aktif"
             value={summary.active_customers ?? 0}
@@ -681,16 +681,7 @@ export default function BillingMvpPage() {
                 </Button>
               </div>
               {invoiceForm.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1.4fr 1.6fr 0.7fr 1.1fr auto",
-                    gap: "6px",
-                    marginBottom: "8px",
-                    alignItems: "center"
-                  }}
-                >
+                <div key={idx} className="invoice-item-row">
                   <select
                     value={item.service_plan_id}
                     onChange={(e) => updateInvoiceItemRow(idx, { service_plan_id: e.target.value })}

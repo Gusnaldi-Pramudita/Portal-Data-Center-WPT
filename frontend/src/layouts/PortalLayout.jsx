@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
-import { Icon, useToast } from "../components/ui/index.jsx";
+import { Breadcrumbs, Icon, useToast } from "../components/ui/index.jsx";
 import PageTransition from "../components/animations/PageTransition.jsx";
 import { useAuth } from "../auth.jsx";
 import wptLogo from "../assets/wpt-logo.png";
@@ -39,14 +39,62 @@ export default function PortalLayout({ audience }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem("wpt_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const { Toast, show } = useToast();
   const isInternal = audience === "internal";
-  const links = (isInternal ? internalNav : customerNav).filter((item) => {
-    if (item.adminOnly && user.role !== "admin") return false;
-    if (item.permission && user.permissions?.[item.permission] !== true) return false;
-    if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) return false;
-    return true;
-  });
+
+  const links = useMemo(
+    () =>
+      (isInternal ? internalNav : customerNav).filter((item) => {
+        if (item.adminOnly && user.role !== "admin") return false;
+        if (item.permission && user.permissions?.[item.permission] !== true) return false;
+        if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) {
+          return false;
+        }
+        return true;
+      }),
+    [isInternal, user]
+  );
+
+  const activeRoute = useMemo(() => {
+    const candidates = links.filter((item) => !item.section && item.to);
+    return (
+      candidates.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))) ||
+      candidates[0]
+    );
+  }, [links, location.pathname]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKeyDown(event) {
+      if (event.key === "Escape") setMobileOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  function toggleCollapse() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("wpt_sidebar_collapsed", String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   async function signOut() {
     if (signingOut) return;
@@ -62,17 +110,147 @@ export default function PortalLayout({ audience }) {
     }
   }
 
-  return <div className="portal-shell">
-    <aside className="sidebar">
-      <NavLink className="brand" to={isInternal ? "/admin" : "/portal"}><img className="brand-logo" src={wptLogo} alt="WPT Tech" /><span className="brand-copy"><strong>DATA CENTER</strong><small>OPERATIONS PORTAL</small></span></NavLink>
-      <div className="portal-label">{isInternal ? "INTERNAL OPERATIONS" : "CUSTOMER PORTAL"}</div>
-      <nav className="side-nav">{links.map((item, index) => item.section ? <div className="nav-section" key={item.section}>{item.section}</div> : <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>)}</nav>
-      <div className="sidebar-bottom">
-        <div className="connection-status"><i /> Portal aktif</div>
-        <div className="profile-button"><span className="avatar">{user.name?.slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.name}</strong><small>{isInternal ? "Administrator WPT" : user.accountType === "staff" ? "Staff customer" : "Customer admin"}</small></span></div>
-      </div>
-    </aside>
-    <main className="main-content"><header className="topbar"><div><span className="breadcrumb-muted">WPT Data Center</span><span className="breadcrumb-divider">/</span><strong>{isInternal ? "Portal Internal" : "Portal Customer"}</strong></div><div className="topbar-meta"><span><i /> PORTAL AKTIF</span><time>{new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}</time><span className="avatar avatar-small">{user.name?.slice(0, 1).toUpperCase()}</span><button className="logout-button" onClick={signOut} disabled={signingOut} aria-label="Keluar dari portal" title="Keluar"><Icon name="logout" size={15} /><span>{signingOut ? "Keluar..." : "Keluar"}</span></button></div></header><section className="page-content"><PageTransition key={location.pathname}><Outlet /></PageTransition></section><footer className="footer"><span>© {new Date().getFullYear()} PT Widjaja Piranti Teknologi</span><span>DATA CENTER PORTAL <b>·</b> {isInternal ? "INTERNAL" : "CUSTOMER"}</span></footer></main>
-    <Toast />
-  </div>;
+  const portalName = isInternal ? "Portal Internal" : "Portal Customer";
+  const breadcrumbItems = [
+    { label: "WPT Data Center" },
+    { label: portalName },
+    ...(activeRoute && activeRoute.label !== "Ringkasan" ? [{ label: activeRoute.label }] : [])
+  ];
+
+  return (
+    <div className={`portal-shell ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "is-mobile-open" : ""}`}>
+      <a className="skip-link" href="#main-content">
+        Lewati ke konten utama
+      </a>
+
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      <aside className="sidebar" aria-label="Navigasi utama">
+        <div className="sidebar-header">
+          <NavLink className="brand" to={isInternal ? "/admin" : "/portal"} title="WPTech Data Center">
+            <img className="brand-logo" src={wptLogo} alt="WPT Tech" />
+            <span className="brand-copy">
+              <strong>DATA CENTER</strong>
+              <small>OPERATIONS PORTAL</small>
+            </span>
+          </NavLink>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={toggleCollapse}
+            aria-label={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            title={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+          >
+            <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
+          </button>
+          <button
+            type="button"
+            className="sidebar-close"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Tutup menu navigasi"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <div className="portal-label">{isInternal ? "INTERNAL OPERATIONS" : "CUSTOMER PORTAL"}</div>
+
+        <nav className="side-nav">
+          {links.map((item) =>
+            item.section ? (
+              <div className="nav-section" key={item.section}>
+                {item.section}
+              </div>
+            ) : (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                title={collapsed ? item.label : undefined}
+                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+              >
+                <Icon name={item.icon} size={18} />
+                <span className="nav-label">{item.label}</span>
+              </NavLink>
+            )
+          )}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="connection-status">
+            <i aria-hidden="true" /> <span>Portal aktif</span>
+          </div>
+          <div className="profile-button">
+            <span className="avatar" aria-hidden="true">
+              {user.name?.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="profile-copy">
+              <strong>{user.name}</strong>
+              <small>{isInternal ? "Administrator WPT" : user.accountType === "staff" ? "Staff customer" : "Customer admin"}</small>
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-content" id="main-content" tabIndex={-1}>
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Buka menu navigasi"
+              aria-expanded={mobileOpen}
+            >
+              <Icon name="menu" size={18} />
+            </button>
+            <Breadcrumbs items={breadcrumbItems} />
+          </div>
+
+          <div className="topbar-meta">
+            <span className="topbar-status">
+              <i aria-hidden="true" /> PORTAL AKTIF
+            </span>
+            <time className="topbar-date">
+              {new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}
+            </time>
+            <span className="avatar avatar-small" aria-hidden="true">
+              {user.name?.slice(0, 1).toUpperCase()}
+            </span>
+            <button
+              type="button"
+              className="logout-button"
+              onClick={signOut}
+              disabled={signingOut}
+              aria-label="Keluar dari portal"
+              title="Keluar"
+            >
+              <Icon name="logout" size={16} />
+              <span className="logout-label">{signingOut ? "Keluar..." : "Keluar"}</span>
+            </button>
+          </div>
+        </header>
+
+        <section className="page-content">
+          <PageTransition key={location.pathname}>
+            <Outlet />
+          </PageTransition>
+        </section>
+
+        <footer className="footer">
+          <span>© {new Date().getFullYear()} PT Widjaja Piranti Teknologi</span>
+          <span>
+            DATA CENTER PORTAL <b>·</b> {isInternal ? "INTERNAL" : "CUSTOMER"}
+          </span>
+        </footer>
+      </main>
+      <Toast />
+    </div>
+  );
 }

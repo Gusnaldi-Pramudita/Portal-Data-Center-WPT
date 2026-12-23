@@ -18,7 +18,12 @@ const iconPaths = {
   close: <><path d="m18 6-12 12M6 6l12 12" /></>,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" /></>,
-  arrow: <><path d="M7 17 17 7M7 7h10v10" /></>
+  arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
+  check: <><path d="M20 6 9 17l-5-5" /></>,
+  chevronLeft: <><path d="m15 18-6-6 6-6" /></>,
+  chevronRight: <><path d="m9 18 6-6-6-6" /></>,
+  alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></>,
+  home: <><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" /></>
 };
 
 export function Icon({ name, size = 18 }) {
@@ -94,8 +99,56 @@ export function StatusBadge({ value }) {
   return <span className={`status-badge badge-${tone}`}><i />{value}</span>;
 }
 
+export function EmptyState({ title = "Belum ada data.", description = "", icon = "grid", action = null }) {
+  return <div className="empty-state">
+    <span className="empty-icon"><Icon name={icon} size={20} /></span>
+    <div>
+      <strong>{title}</strong>
+      {description && <p className="empty-description">{description}</p>}
+    </div>
+    {action}
+  </div>;
+}
+
+export function ErrorState({ title = "Gagal memuat data", message, onRetry = null }) {
+  return <div className="notice notice-error error-state" role="alert">
+    <Icon name="alert" size={18} />
+    <div style={{ flex: 1 }}>
+      <strong>{title}</strong>
+      {message && <div>{message}</div>}
+    </div>
+    {onRetry && <Button type="button" variant="secondary" onClick={onRetry}>Coba lagi</Button>}
+  </div>;
+}
+
+export function Breadcrumbs({ items = [] }) {
+  return <nav className="breadcrumbs" aria-label="Breadcrumb">
+    <ol>
+      {items.map((item, index) => {
+        const isLast = index === items.length - 1;
+        return <li key={`${item.label}-${index}`}>
+          {index > 0 && <span className="breadcrumb-divider" aria-hidden="true">/</span>}
+          {isLast ? <strong aria-current="page">{item.label}</strong> : <span className="breadcrumb-muted">{item.label}</span>}
+        </li>;
+      })}
+    </ol>
+  </nav>;
+}
+
+export function ConfirmDialog({ title, message, confirmLabel = "Lanjutkan", cancelLabel = "Batal", onConfirm, onClose, busy = false }) {
+  return <Modal title={title} onClose={onClose}>
+    <div className="modal-form">
+      <p style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.5 }}>{message}</p>
+      <div className="modal-actions">
+        <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+        <Button type="button" onClick={onConfirm} disabled={busy}>{busy ? "Memproses..." : confirmLabel}</Button>
+      </div>
+    </div>
+  </Modal>;
+}
+
 export function DataTable({ columns, rows, empty = "Belum ada data." }) {
-  if (!rows.length) return <div className="empty-state"><span className="empty-icon"><Icon name="grid" size={21} /></span><strong>{empty}</strong></div>;
+  if (!rows.length) return <EmptyState title={empty} />;
   return <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{columns.map((column) => <td key={column.key}>{column.render ? column.render(row) : row[column.key]}</td>)}</tr>)}</tbody></table></div>;
 }
 

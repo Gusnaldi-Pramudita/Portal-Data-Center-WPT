@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       port: Number(env.VITE_PORT) || 5173,
       strictPort: true,
       proxy: {
-        "/api": "http://127.0.0.1:3000"
+        "/api": env.VITE_API_PROXY || "http://127.0.0.1:3000"
       }
     }
   };
