@@ -20,7 +20,8 @@ const internalNav = [
   { to: "/admin/activity", label: "Audit aktivitas", icon: "activity" },
   { to: "/admin/users", label: "Pengguna & akses", icon: "users", adminOnly: true },
   { section: "KONFIGURASI" },
-  { to: "/admin/settings/email", label: "Konfigurasi email", icon: "settings", adminOnly: true }
+  { to: "/admin/settings/email", label: "Konfigurasi email", icon: "settings", adminOnly: true },
+  { to: "/admin/profile", label: "Profil & akun", icon: "users" }
 ];
 
 const customerNav = [
@@ -31,7 +32,9 @@ const customerNav = [
   { to: "/portal/tickets", label: "Smart Hands", icon: "ticket", anyPermission: ["tickets", "requestSmartHands"] },
   { to: "/portal/billing", label: "Invoice & tagihan", icon: "invoice", permission: "invoices" },
   { to: "/portal/arrivals", label: "Kedatangan DC", icon: "users", permission: "arrivalRequests" },
-  { to: "/portal/staff", label: "Akun staff", icon: "users", permission: "manageStaff" }
+  { to: "/portal/staff", label: "Akun staff", icon: "users", permission: "manageStaff" },
+  { section: "AKUN SAYA" },
+  { to: "/portal/profile", label: "Profil & akun", icon: "settings" }
 ];
 
 export default function PortalLayout({ audience }) {
@@ -186,7 +189,11 @@ export default function PortalLayout({ audience }) {
           <div className="connection-status">
             <i aria-hidden="true" /> <span>Portal aktif</span>
           </div>
-          <div className="profile-button">
+          <NavLink
+            className="profile-button"
+            to={isInternal ? "/admin/profile" : "/portal/profile"}
+            title="Profil & Keamanan Akun"
+          >
             <span className="avatar" aria-hidden="true">
               {user.name?.slice(0, 1).toUpperCase()}
             </span>
@@ -194,7 +201,7 @@ export default function PortalLayout({ audience }) {
               <strong>{user.name}</strong>
               <small>{isInternal ? "Administrator WPT" : user.accountType === "staff" ? "Staff customer" : "Customer admin"}</small>
             </span>
-          </div>
+          </NavLink>
         </div>
       </aside>
 

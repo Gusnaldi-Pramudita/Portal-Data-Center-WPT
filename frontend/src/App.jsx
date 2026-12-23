@@ -14,6 +14,7 @@ import BillingMvpPage from "./pages/internal/BillingMvpPage.jsx";
 import ActivityPage from "./pages/internal/ActivityPage.jsx";
 import UsersPage from "./pages/internal/UsersPage.jsx";
 import EmailSettingsPage from "./pages/internal/EmailSettingsPage.jsx";
+import AccountProfilePage from "./pages/shared/AccountProfilePage.jsx";
 import CustomerDashboard from "./pages/customer/DashboardPage.jsx";
 import ServersPage from "./pages/customer/ServersPage.jsx";
 import CustomerInventoryPage from "./pages/customer/InventoryPage.jsx";
@@ -68,6 +69,7 @@ function AppRoutes() {
         <Route path="activity" element={<ActivityPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings/email" element={<EmailSettingsPage />} />
+        <Route path="profile" element={<AccountProfilePage />} />
       </Route>
     </Route>
     <Route element={<PortalGuard audience="customer" />}>
@@ -79,6 +81,7 @@ function AppRoutes() {
         <Route element={<CustomerPermissionGuard permission="requestInventory" />}><Route path="inventory" element={<CustomerInventoryPage />} /></Route>
         <Route element={<CustomerPermissionGuard anyOf={["tickets", "requestSmartHands"]} />}><Route path="tickets" element={<CustomerTickets />} /></Route>
         <Route element={<CustomerPermissionGuard permission="invoices" />}><Route path="billing" element={<BillingPage />} /></Route>
+        <Route path="profile" element={<AccountProfilePage />} />
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
