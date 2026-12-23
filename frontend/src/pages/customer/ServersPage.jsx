@@ -8,6 +8,7 @@ import {
   Icon,
   InlineNotice,
   Modal,
+  OperationalStatusBadge,
   PageHeading,
   SearchBox,
   ServerGridSkeleton,
@@ -16,6 +17,7 @@ import {
 } from "../../components/ui/index.jsx";
 import { useAuth } from "../../auth.jsx";
 import { useResource } from "../../hooks.js";
+import { formatOperationalSummaryLine } from "../../utils/operationalStatus.js";
 
 export default function ServersPage() {
   const { user } = useAuth();
@@ -126,11 +128,12 @@ export default function ServersPage() {
                     <dd>{server.assetId || "Catatan lama"}</dd>
                   </div>
                   <div>
-                    <dt>Status jaringan</dt>
+                    <dt>Status telemetry</dt>
                     <dd>
-                      <span className="connection-status-inline">
-                        <i aria-hidden="true" /> Terpantau
-                      </span>
+                      <OperationalStatusBadge status={server.monitoringStatus || null} />
+                      <small className="cell-sub">
+                        {formatOperationalSummaryLine(server.monitoringStatus || null, server.monitoringUpdatedAt)}
+                      </small>
                     </dd>
                   </div>
                 </dl>

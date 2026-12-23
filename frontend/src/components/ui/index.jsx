@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import wptLogo from "../../assets/wpt-logo.png";
+import { formatIncidentStatus, formatOperationalStatus } from "../../utils/operationalStatus.js";
 
 const iconPaths = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></>,
@@ -23,7 +24,13 @@ const iconPaths = {
   chevronLeft: <><path d="m15 18-6-6 6-6" /></>,
   chevronRight: <><path d="m9 18 6-6-6-6" /></>,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></>,
-  home: <><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" /></>
+  home: <><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" /></>,
+  checkCircle: <><circle cx="12" cy="12" r="9" /><path d="m9 12 2 2 4-4" /></>,
+  alertTriangle: <><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4m0 4h.01" /></>,
+  alertOctagon: <><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" /><path d="M12 8v4m0 4h.01" /></>,
+  xCircle: <><circle cx="12" cy="12" r="9" /><path d="m15 9-6 6m0-6 6 6" /></>,
+  wrench: <><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></>,
+  helpCircle: <><circle cx="12" cy="12" r="9" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01" /></>
 };
 
 export function Icon({ name, size = 18 }) {
@@ -86,6 +93,33 @@ export function PageHeading({ eyebrow, title, description, action }) {
 
 export function StatCard({ label, value, note, icon, tone = "blue" }) {
   return <article className="stat-card"><span className={`stat-icon tone-${tone}`}><Icon name={icon} size={19} /></span><div className="stat-copy"><strong>{value}</strong><span>{label}</span><small>{note}</small></div></article>;
+}
+
+export function OperationalStatusBadge({ status }) {
+  const formatted = formatOperationalStatus(status);
+  return (
+    <span
+      className={`status-badge badge-${formatted.tone}`}
+      role="status"
+      aria-label={`Status operasional: ${formatted.label}`}
+    >
+      <Icon name={formatted.icon} size={13} />
+      <span>{formatted.label}</span>
+    </span>
+  );
+}
+
+export function IncidentStatusBadge({ status }) {
+  const formatted = formatIncidentStatus(status);
+  return (
+    <span
+      className={`status-badge badge-${formatted.tone}`}
+      aria-label={`Status insiden: ${formatted.label}`}
+    >
+      <i aria-hidden="true" />
+      <span>{formatted.label}</span>
+    </span>
+  );
 }
 
 export function StatusBadge({ value }) {
