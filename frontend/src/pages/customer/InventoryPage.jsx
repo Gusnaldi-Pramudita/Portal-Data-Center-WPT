@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, formatDate } from "../../api.js";
-import { Button, DataTable, Modal, PageHeading, StatusBadge, TableSkeleton, useToast } from "../../components/ui/index.jsx";
+import { Button, DataTable, ErrorState, InlineNotice, Modal, PageHeading, StatusBadge, TableSkeleton, useToast } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
 
 const categories = ["Server", "Jaringan", "Daya", "Penyimpanan", "Lainnya"];
@@ -40,8 +40,8 @@ export default function CustomerInventoryPage() {
 
   return <>
     <PageHeading eyebrow="CUSTOMER / ASSET AUDIT" title="Pergerakan barang" description="Ajukan barang colocation masuk atau keluar dan pantau jejak persetujuannya." action={<Button icon="plus" onClick={() => setRequestOpen(true)}>Request pergerakan</Button>} />
-    <div className="notice notice-info"><span className="audit-live-dot" /><span><strong>Semua pergerakan perlu persetujuan Admin WPT</strong><small>Barang baru hanya masuk ke daftar server aktif setelah disetujui. Barang keluar tetap tercatat dalam riwayat audit.</small></span></div>
-    <section className="panel"><div className="table-toolbar"><div><h2>Riwayat inventaris customer</h2><p>{data?.length || 0} catatan aset dan permintaan pergerakan.</p></div></div>{error ? <div className="notice notice-error">{error}</div> : loading ? <TableSkeleton rows={5} columns={columns.length} /> : <DataTable columns={columns} rows={data || []} empty="Belum ada riwayat aset. Buat request barang masuk untuk memulai." />}</section>
+    <div style={{ marginBottom: "16px" }}><InlineNotice>Semua pergerakan perlu persetujuan Admin WPT — barang baru hanya masuk ke daftar server aktif setelah disetujui, dan barang keluar tetap tercatat dalam riwayat audit.</InlineNotice></div>
+    <section className="panel"><div className="table-toolbar"><div><h2>Riwayat inventaris customer</h2><p>{data?.length || 0} catatan aset dan permintaan pergerakan.</p></div></div>{error ? <ErrorState title="Gagal memuat riwayat inventaris" message={error} onRetry={reload} /> : loading ? <TableSkeleton rows={5} columns={columns.length} /> : <DataTable columns={columns} rows={data || []} empty="Belum ada riwayat aset. Buat request barang masuk untuk memulai." />}</section>
     <Toast />
     {requestOpen && <InventoryRequestDialog storedItems={storedItems} onClose={() => setRequestOpen(false)} onSubmit={submitRequest} />}
   </>;

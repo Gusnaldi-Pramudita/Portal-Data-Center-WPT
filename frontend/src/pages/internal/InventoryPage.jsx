@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { api, formatDate } from "../../api.js";
-import { Button, DataTable, FormModal, PageHeading, SearchBox, StatusBadge, TableSkeleton, useToast } from "../../components/ui/index.jsx";
+import { Button, DataTable, ErrorState, FormModal, InlineNotice, PageHeading, SearchBox, StatusBadge, TableSkeleton, useToast } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
 
 export default function InventoryPage() {
@@ -54,10 +54,10 @@ export default function InventoryPage() {
       <NavLink to="/admin/inventory/wpt" className={({ isActive }) => `inventory-tab ${isActive ? "active" : ""}`}>Milik WPT</NavLink>
       <NavLink to="/admin/inventory/client" className={({ isActive }) => `inventory-tab ${isActive ? "active" : ""}`}>Milik Customer</NavLink>
     </nav>
-    {isClientInventory && customersError && <div className="notice notice-error">{customersError}</div>}
-    {isClientInventory && customers && !customersLoading && !customersError && !customers.length && <div className="notice notice-info">Belum ada akun customer. Buat akun customer terlebih dahulu di Pengguna &amp; akses sebelum mencatat aset customer.</div>}
+    {isClientInventory && customersError && <ErrorState title="Gagal memuat daftar customer" message={customersError} />}
+    {isClientInventory && customers && !customersLoading && !customersError && !customers.length && <div style={{ marginBottom: "16px" }}><InlineNotice>Belum ada akun customer. Buat akun customer terlebih dahulu di Pengguna &amp; akses sebelum mencatat aset customer.</InlineNotice></div>}
     <div className="summary-bar"><div><strong>{data?.length || 0}</strong><span>Semua catatan</span></div><div><strong>{data?.filter((item) => item.direction === "Masuk" && item.status === "Tersimpan").length || 0}</strong><span>Di Data Center</span></div><div><strong>{data?.filter((item) => item.status === "Menunggu approval").length || 0}</strong><span>Perlu approval</span></div></div>
-    <section className="panel"><div className="table-toolbar"><div><h2>{isClientInventory ? "Aset milik customer" : "Aset milik WPT"}</h2><p>Setiap aktivitas direkam untuk audit.</p></div><SearchBox value={query} onChange={setQuery} placeholder="Cari perangkat, serial, perusahaan..." /></div>{loading ? <TableSkeleton rows={5} columns={columns.length} /> : error ? <div className="notice notice-error">{error}</div> : <DataTable columns={columns} rows={rows} empty="Perangkat belum tercatat." />}</section>
+    <section className="panel"><div className="table-toolbar"><div><h2>{isClientInventory ? "Aset milik customer" : "Aset milik WPT"}</h2><p>Setiap aktivitas direkam untuk audit.</p></div><SearchBox value={query} onChange={setQuery} placeholder="Cari perangkat, serial, perusahaan..." /></div>{loading ? <TableSkeleton rows={5} columns={columns.length} /> : error ? <ErrorState title="Gagal memuat data inventaris" message={error} onRetry={reload} /> : <DataTable columns={columns} rows={rows} empty="Perangkat belum tercatat." />}</section>
     <Toast />
     {modal && <FormModal title={isClientInventory ? "Catat aset customer" : "Catat aset WPT"} fields={fields} onClose={() => setModal(false)} onSubmit={createItem} />}
   </>;
