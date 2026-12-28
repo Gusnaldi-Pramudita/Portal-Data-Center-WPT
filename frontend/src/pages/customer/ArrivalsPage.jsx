@@ -14,6 +14,7 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatWibTimestamp } from "../../utils/operationalStatus.js";
 
 function localDateTimeValue() {
@@ -21,6 +22,7 @@ function localDateTimeValue() {
 }
 
 export default function CustomerArrivalsPage() {
+  const { t } = useT();
   const { data, loading, error, reload } = useResource("/api/customer/arrivals");
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -39,10 +41,18 @@ export default function CustomerArrivalsPage() {
     });
   }, [allArrivals, query, statusFilter]);
 
+  const statusLabels = {
+    all: t("ca.allStatus"),
+    Menunggu: t("ca.statusPending"),
+    Disetujui: t("ca.statusApproved"),
+    Ditolak: t("ca.statusRejected"),
+    Selesai: t("ca.statusCompleted")
+  };
+
   const columns = [
     {
       key: "visitorName",
-      label: "PENGUNJUNG",
+      label: t("ca.visitorHeader"),
       render: (row) => (
         <div>
           <strong>{row.visitorName}</strong>
@@ -50,43 +60,43 @@ export default function CustomerArrivalsPage() {
           <small className="cell-sub">
             {row.visitorEmail} · {row.visitorPhone}
           </small>
-          <small className="cell-sub">Diajukan oleh {row.requesterName}</small>
+          <small className="cell-sub">{t("ca.requestedBy", { name: row.requesterName })}</small>
         </div>
       )
     },
     {
       key: "visitAt",
-      label: "WAKTU KEDATANGAN (WIB)",
+      label: t("ca.visitHeader"),
       render: (row) => formatWibTimestamp(row.visitAt)
     },
     {
       key: "purpose",
-      label: "TUJUAN",
+      label: t("ca.purposeHeader"),
       render: (row) => (
         <div>
           <strong>{row.purpose}</strong>
-          <small className="cell-sub">{row.equipment || "Tanpa kebutuhan alat khusus"}</small>
+          <small className="cell-sub">{row.equipment || t("ca.noEquipment")}</small>
           {row.companionNames?.length > 0 && (
-            <small className="cell-sub">Pengunjung lain: {row.companionNames.join(", ")}</small>
+            <small className="cell-sub">{t("ca.companions", { names: row.companionNames.join(", ") })}</small>
           )}
         </div>
       )
     },
     {
       key: "location",
-      label: "LOKASI",
+      label: t("ca.locationHeader"),
       render: (row) => (
         <div>
           {row.location}
           <small className="cell-sub">
-            {row.visitorCount} pengunjung · {row.durationHours} jam
+            {t("ca.visitDetail", { count: row.visitorCount, hours: row.durationHours })}
           </small>
         </div>
       )
     },
     {
       key: "status",
-      label: "STATUS",
+      label: t("ca.statusHeader"),
       render: (row) => (
         <div>
           <IncidentStatusBadge status={row.status} />
@@ -97,40 +107,40 @@ export default function CustomerArrivalsPage() {
   ];
 
   const fields = [
-    { name: "visitorName", label: "Nama lengkap pemohon/pengunjung utama", placeholder: "Nama sesuai identitas yang dibawa" },
-    { name: "visitorCompany", label: "Perusahaan/organisasi", placeholder: "Nama perusahaan yang berkunjung" },
-    { name: "visitorEmail", label: "Email kontak pengunjung", type: "email", placeholder: "nama@perusahaan.co.id" },
-    { name: "visitorPhone", label: "Nomor telepon", type: "tel", placeholder: "+62 812 3456 7890" },
-    { name: "visitAt", label: "Tanggal & waktu kedatangan (WIB)", type: "datetime-local", min: localDateTimeValue() },
-    { name: "visitorCount", label: "Jumlah pengunjung", type: "number", min: 1, max: 20, value: 1 },
+    { name: "visitorName", label: t("ca.fieldVisitorName"), placeholder: t("ca.fieldVisitorNamePlaceholder") },
+    { name: "visitorCompany", label: t("ca.fieldCompany"), placeholder: t("ca.fieldCompanyPlaceholder") },
+    { name: "visitorEmail", label: t("ca.fieldEmail"), type: "email", placeholder: t("ca.fieldEmailPlaceholder") },
+    { name: "visitorPhone", label: t("ca.fieldPhone"), type: "tel", placeholder: t("ca.fieldPhonePlaceholder") },
+    { name: "visitAt", label: t("ca.fieldVisitAt"), type: "datetime-local", min: localDateTimeValue() },
+    { name: "visitorCount", label: t("ca.fieldVisitorCount"), type: "number", min: 1, max: 20, value: 1 },
     {
       name: "companionNames",
-      label: "Nama lengkap pengunjung lain (wajib jika jumlah lebih dari 1)",
+      label: t("ca.fieldCompanions"),
       type: "textarea",
-      placeholder: "Satu nama per baris, tidak perlu diisi untuk satu pengunjung",
+      placeholder: t("ca.fieldCompanionsPlaceholder"),
       required: false
     },
     {
       name: "durationHours",
-      label: "Durasi kunjungan (jam)",
+      label: t("ca.fieldDuration"),
       type: "select",
       value: "1",
-      options: Array.from({ length: 12 }, (_, index) => ({ value: String(index + 1), label: `${index + 1} jam` }))
+      options: Array.from({ length: 12 }, (_, index) => ({ value: String(index + 1), label: t("ca.durationHour", { count: index + 1 }) }))
     },
-    { name: "location", label: "Area / lokasi tujuan", placeholder: "Contoh: Data Hall A, Rack A-03" },
-    { name: "purpose", label: "Tujuan kunjungan", type: "textarea", placeholder: "Jelaskan pekerjaan atau agenda di Data Center." },
+    { name: "location", label: t("ca.fieldLocation"), placeholder: t("ca.fieldLocationPlaceholder") },
+    { name: "purpose", label: t("ca.fieldPurpose"), type: "textarea", placeholder: t("ca.fieldPurposePlaceholder") },
     {
       name: "equipment",
-      label: "Peralatan yang dibawa (opsional)",
+      label: t("ca.fieldEquipment"),
       type: "textarea",
-      placeholder: "Laptop, kabel console, alat ukur, atau perangkat lain",
+      placeholder: t("ca.fieldEquipmentPlaceholder"),
       required: false
     },
     {
       name: "notes",
-      label: "Kebutuhan tambahan (opsional)",
+      label: t("ca.fieldNotes"),
       type: "textarea",
-      placeholder: "Contoh: perlu pendampingan WPT atau akses area tertentu",
+      placeholder: t("ca.fieldNotesPlaceholder"),
       required: false
     }
   ];
@@ -139,8 +149,8 @@ export default function CustomerArrivalsPage() {
     const result = await api("/api/customer/arrivals", { method: "POST", body: values });
     show(
       result.notification?.message
-        ? `Permintaan kedatangan tercatat. ${result.notification.message}`
-        : "Permintaan kedatangan dikirim untuk ditinjau Admin WPT."
+        ? `${t("ca.successPrefix")} ${result.notification.message}`
+        : t("ca.successFallback")
     );
     await reload();
   }
@@ -148,68 +158,64 @@ export default function CustomerArrivalsPage() {
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / DATA CENTER ACCESS"
-        title="Kedatangan Data Center"
-        description="Ajukan jadwal kunjungan terlebih dahulu. Kedatangan memerlukan persetujuan Admin WPT."
+        eyebrow={t("ca.pageEyebrow")}
+        title={t("ca.pageTitle")}
+        description={t("ca.pageDescription")}
         action={
           <Button icon="plus" onClick={() => setCreateOpen(true)}>
-            Request kedatangan
+            {t("ca.requestArrival")}
           </Button>
         }
       />
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total kunjungan" value={allArrivals.length} note="Permintaan kunjungan perusahaan" icon="users" tone="blue" />
-          <StatCard label="Menunggu persetujuan" value={waitingCount} note="Sedang ditinjau Admin WPT" icon="alert" tone="amber" />
+          <StatCard label={t("ca.statTotal")} value={allArrivals.length} note={t("ca.statTotalNote")} icon="users" tone="blue" />
+          <StatCard label={t("ca.statWaiting")} value={waitingCount} note={t("ca.statWaitingNote")} icon="alert" tone="amber" />
         </div>
       )}
 
       <div style={{ marginBottom: "16px" }}>
-        <InlineNotice>
-          Persetujuan diperlukan — jangan masukkan nomor KTP atau dokumen identitas ke catatan; verifikasi dilakukan petugas saat kedatangan.
-        </InlineNotice>
+        <InlineNotice>{t("ca.notice")}</InlineNotice>
       </div>
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Riwayat permintaan</h2>
+            <h2>{t("ca.listTitle")}</h2>
             <p>
-              Menampilkan {filteredArrivals.length} dari {allArrivals.length} permintaan kedatangan.
+              {t("ca.listSummary", { filtered: filteredArrivals.length, total: allArrivals.length })}
             </p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter status kedatangan"
+              aria-label={t("ca.filterStatus")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="all">Semua status</option>
-              <option value="Menunggu">Menunggu</option>
-              <option value="Disetujui">Disetujui</option>
-              <option value="Ditolak">Ditolak</option>
-              <option value="Selesai">Selesai</option>
+              {Object.entries(statusLabels).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari pengunjung, tujuan, lokasi..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("ca.searchPlaceholder")} />
           </div>
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat permintaan kedatangan" message={error} onRetry={reload} />
+          <ErrorState title={t("ca.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={4} columns={5} />
         ) : (
-          <DataTable columns={columns} rows={filteredArrivals} empty="Belum ada permintaan kedatangan." />
+          <DataTable columns={columns} rows={filteredArrivals} empty={t("ca.empty")} />
         )}
       </section>
 
       <Toast />
       {createOpen && (
         <FormModal
-          title="Request kedatangan"
+          title={t("ca.createTitle")}
           fields={fields}
-          submitLabel="Kirim untuk persetujuan"
+          submitLabel={t("ca.submitLabel")}
           onClose={() => setCreateOpen(false)}
           onSubmit={create}
         />

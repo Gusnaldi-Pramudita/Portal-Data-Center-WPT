@@ -9,9 +9,11 @@ import {
   TableSkeleton
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatWibTimestamp } from "../../utils/operationalStatus.js";
 
 export default function ActivityPage() {
+  const { t, language } = useT();
   const { data, loading, error, reload } = useResource("/api/internal/activity");
   const [query, setQuery] = useState("");
 
@@ -24,30 +26,39 @@ export default function ActivityPage() {
     );
   }, [allEvents, query]);
 
+  const translateEvent = (event) => {
+    if (language !== "en") return event;
+    const actions = { "Pengguna masuk": "User sign-in" };
+    const details = { "Sesi portal dimulai": "Portal session started" };
+    return {
+      ...event,
+      action: actions[event.action] || event.action,
+      detail: details[event.detail] || event.detail
+    };
+  };
+
   return (
     <>
       <PageHeading
-        eyebrow="INTERNAL / AUDIT"
-        title="Log aktivitas operasional"
-        description="Jejak perubahan operasional portal untuk audit internal dan keamanan."
+        eyebrow={t("activity.pageEyebrow")}
+        title={t("activity.pageTitle")}
+        description={t("activity.pageDescription")}
       />
       <div style={{ marginBottom: "16px" }}>
-        <InlineNotice>
-          Audit trail aktif — setiap aktivitas portal tercatat dengan identitas pengguna dan waktu WIB.
-        </InlineNotice>
+        <InlineNotice>{t("activity.notice")}</InlineNotice>
       </div>
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Aktivitas terbaru</h2>
+            <h2>{t("activity.listTitle")}</h2>
             <p>
-              Menampilkan {filteredEvents.length} dari {allEvents.length} catatan tersimpan.
+              {t("activity.listSummary", { filtered: filteredEvents.length, total: allEvents.length })}
             </p>
           </div>
-          <SearchBox value={query} onChange={setQuery} placeholder="Cari aksi, detail, atau aktor..." />
+          <SearchBox value={query} onChange={setQuery} placeholder={t("activity.searchPlaceholder")} />
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat log aktivitas" message={error} onRetry={reload} />
+          <ErrorState title={t("activity.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={5} columns={4} />
         ) : filteredEvents.length ? (
@@ -56,17 +67,17 @@ export default function ActivityPage() {
               <article className="audit-row" key={event.id}>
                 <span className="audit-marker" />
                 <div>
-                  <strong>{event.action}</strong>
-                  <small>{event.detail}</small>
+                  <strong>{translateEvent(event).action}</strong>
+                  <small>{translateEvent(event).detail}</small>
                 </div>
                 <span>{event.actor}</span>
                 <time>{formatWibTimestamp(event.createdAt)}</time>
-                <StatusBadge value="Tercatat" />
+                <StatusBadge value={t("activity.recorded")} />
               </article>
             ))}
           </div>
         ) : (
-          <EmptyState title="Belum ada catatan aktivitas yang sesuai filter." icon="activity" />
+          <EmptyState title={t("activity.empty")} icon="activity" />
         )}
       </section>
     </>

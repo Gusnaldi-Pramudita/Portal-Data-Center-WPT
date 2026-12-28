@@ -14,6 +14,7 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatWibTimestamp } from "../../utils/operationalStatus.js";
 
 export default function ApprovalsPage() {
@@ -24,6 +25,7 @@ export default function ApprovalsPage() {
   const [confirmDecision, setConfirmDecision] = useState(null);
   const [busy, setBusy] = useState(false);
   const { Toast, show } = useToast();
+  const { t } = useT();
 
   const allApprovals = data || [];
   const waitingCount = useMemo(() => allApprovals.filter((a) => a.status === "Menunggu").length, [allApprovals]);
@@ -49,7 +51,7 @@ export default function ApprovalsPage() {
         method: "PATCH",
         body: { status }
       });
-      show(result.report?.message || result.notification?.message || `Permintaan ${status.toLowerCase()}.`);
+      show(result.report?.message || result.notification?.message || t("approvals.updated", { status: status.toLowerCase() }));
       setConfirmDecision(null);
       await reload();
     } catch (requestError) {
@@ -62,7 +64,7 @@ export default function ApprovalsPage() {
   const columns = [
     {
       key: "id",
-      label: "REFERENSI",
+      label: t("approvals.refHeader"),
       render: (row) => (
         <div>
           <strong>{row.id}</strong>
@@ -72,7 +74,7 @@ export default function ApprovalsPage() {
     },
     {
       key: "title",
-      label: "PERMINTAAN",
+      label: t("approvals.titleHeader"),
       render: (row) => (
         <div>
           <strong>{row.title}</strong>
@@ -82,7 +84,7 @@ export default function ApprovalsPage() {
     },
     {
       key: "requester",
-      label: "DIAJUKAN OLEH",
+      label: t("approvals.requesterHeader"),
       render: (row) => (
         <div>
           <strong>{row.requester}</strong>
@@ -92,17 +94,17 @@ export default function ApprovalsPage() {
     },
     {
       key: "createdAt",
-      label: "TANGGAL (WIB)",
+      label: t("approvals.createdHeader"),
       render: (row) => formatWibTimestamp(row.createdAt)
     },
     {
       key: "status",
-      label: "STATUS",
+      label: t("approvals.statusHeader"),
       render: (row) => <IncidentStatusBadge status={row.status} />
     },
     {
       key: "review",
-      label: "KEPUTUSAN",
+      label: t("approvals.decisionHeader"),
       render: (row) =>
         row.status === "Menunggu" ? (
           <div className="button-row">
@@ -111,14 +113,14 @@ export default function ApprovalsPage() {
               className="button button-approve"
               onClick={() => setConfirmDecision({ approval: row, status: "Disetujui" })}
             >
-              Setujui
+              {t("approvals.approve")}
             </button>
             <button
               type="button"
               className="button button-reject"
               onClick={() => setConfirmDecision({ approval: row, status: "Ditolak" })}
             >
-              Tolak
+              {t("approvals.reject")}
             </button>
           </div>
         ) : (
@@ -131,74 +133,74 @@ export default function ApprovalsPage() {
   ];
 
   const fields = [
-    { name: "title", label: "Judul approval", placeholder: "Contoh: Akses maintenance di luar jam operasional" },
+    { name: "title", label: t("approvals.fieldTitle"), placeholder: t("approvals.fieldTitlePlaceholder") },
     {
       name: "type",
-      label: "Kategori",
+      label: t("approvals.fieldType"),
       type: "select",
       options: ["Operasional", "Akses Data Center", "Pergerakan aset", "Perubahan layanan"].map((value) => ({
         value,
-        label: value
+        label: t(`approvals.type_${value}`)
       }))
     },
     {
       name: "description",
-      label: "Detail permintaan",
+      label: t("approvals.fieldDescription"),
       type: "textarea",
-      placeholder: "Jelaskan alasan, ruang lingkup, dan waktu pelaksanaan."
+      placeholder: t("approvals.fieldDescriptionPlaceholder")
     }
   ];
 
   return (
     <>
       <PageHeading
-        eyebrow="INTERNAL / CONTROL"
-        title="Persetujuan operasional"
-        description="Review permintaan operasional, akses maintenance, dan pergerakan barang sebelum dilaksanakan."
+        eyebrow={t("approvals.pageEyebrow")}
+        title={t("approvals.pageTitle")}
+        description={t("approvals.pageDescription")}
         action={
           <Button icon="plus" onClick={() => setCreateOpen(true)}>
-            Ajukan approval
+            {t("approvals.addApproval")}
           </Button>
         }
       />
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total permintaan" value={allApprovals.length} note="Tercatat di sistem" icon="approval" tone="blue" />
-          <StatCard label="Menunggu review" value={waitingCount} note="Memerlukan keputusan admin" icon="alert" tone="amber" />
-          <StatCard label="Disetujui" value={approvedCount} note="Siap / telah dilaksanakan" icon="check" tone="green" />
+          <StatCard label={t("approvals.statTotal")} value={allApprovals.length} note={t("approvals.statTotalNote")} icon="approval" tone="blue" />
+          <StatCard label={t("approvals.statWaiting")} value={waitingCount} note={t("approvals.statWaitingNote")} icon="alert" tone="amber" />
+          <StatCard label={t("approvals.statApproved")} value={approvedCount} note={t("approvals.statApprovedNote")} icon="check" tone="green" />
         </div>
       )}
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Daftar persetujuan</h2>
+            <h2>{t("approvals.listTitle")}</h2>
             <p>
-              Menampilkan {filteredApprovals.length} dari {allApprovals.length} permintaan.
+              {t("approvals.listSummary", { filtered: filteredApprovals.length, total: allApprovals.length })}
             </p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter status approval"
+              aria-label={t("approvals.filterStatus")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="all">Semua status</option>
-              <option value="Menunggu">Menunggu</option>
-              <option value="Disetujui">Disetujui</option>
-              <option value="Ditolak">Ditolak</option>
+              <option value="all">{t("approvals.allStatus")}</option>
+              <option value="Menunggu">{t("approvals.statusWaiting")}</option>
+              <option value="Disetujui">{t("approvals.statusApproved")}</option>
+              <option value="Ditolak">{t("approvals.statusRejected")}</option>
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari judul, pemohon, kategori..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("approvals.searchPlaceholder")} />
           </div>
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat daftar persetujuan" message={error} onRetry={reload} />
+          <ErrorState title={t("approvals.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={4} columns={columns.length} />
         ) : (
-          <DataTable columns={columns} rows={filteredApprovals} empty="Belum ada permintaan approval." />
+          <DataTable columns={columns} rows={filteredApprovals} empty={t("approvals.empty")} />
         )}
       </section>
 
@@ -206,12 +208,12 @@ export default function ApprovalsPage() {
 
       {createOpen && (
         <FormModal
-          title="Ajukan approval"
+          title={t("approvals.addApproval")}
           fields={fields}
           onClose={() => setCreateOpen(false)}
           onSubmit={async (values) => {
             await api("/api/internal/approvals", { method: "POST", body: values });
-            show("Permintaan approval diajukan.");
+            show(t("approvals.submitted"));
             await reload();
           }}
         />
@@ -219,9 +221,9 @@ export default function ApprovalsPage() {
 
       {confirmDecision && (
         <ConfirmDialog
-          title={`${confirmDecision.status === "Disetujui" ? "Setujui" : "Tolak"} permintaan ini?`}
-          message={`Permintaan ${confirmDecision.approval.id} (${confirmDecision.approval.title}) akan ditandai ${confirmDecision.status}.`}
-          confirmLabel={`Ya, ${confirmDecision.status === "Disetujui" ? "setujui" : "tolak"}`}
+          title={t("approvals.confirmTitle", { action: confirmDecision.status === "Disetujui" ? t("approvals.approveLower") : t("approvals.rejectLower") })}
+          message={t("approvals.confirmMessage", { id: confirmDecision.approval.id, title: confirmDecision.approval.title, status: confirmDecision.status })}
+          confirmLabel={t("approvals.confirmLabel", { action: confirmDecision.status === "Disetujui" ? t("approvals.approveLower") : t("approvals.rejectLower") })}
           onConfirm={confirmReview}
           onClose={() => setConfirmDecision(null)}
           busy={busy}

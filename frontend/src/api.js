@@ -49,7 +49,8 @@ export async function api(url, options = {}) {
 
 export function formatDate(value, withTime = false) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("id-ID", withTime
+  const locale = document.documentElement.lang === "en" ? "en-GB" : "id-ID";
+  return new Intl.DateTimeFormat(locale, withTime
     ? { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
     : { day: "2-digit", month: "short", year: "numeric" }).format(new Date(value));
 }

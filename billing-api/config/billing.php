@@ -3,7 +3,7 @@
 return [
     'company_name' => env('BILLING_COMPANY_NAME', 'PT Widjaja Piranti Teknologi'),
     'company_address' => env('BILLING_COMPANY_ADDRESS', 'Jakarta, Indonesia'),
-    'bank_account_info' => env('BILLING_BANK_ACCOUNT_INFO', 'BCA · Rekening resmi sesuai kontrak layanan WPT'),
+    'bank_account_info' => env('BILLING_BANK_ACCOUNT_INFO', 'BCA · Official account according to the WPT service contract'),
     'currency' => env('BILLING_CURRENCY', 'IDR'),
     'invoice_prefix' => env('BILLING_INVOICE_PREFIX', 'INV'),
     'tax_rate_percent' => (int) env('BILLING_TAX_RATE_PERCENT', 11),

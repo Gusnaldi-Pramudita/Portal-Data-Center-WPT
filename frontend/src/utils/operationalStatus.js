@@ -117,12 +117,18 @@ export function formatIncidentStatus(rawStatus) {
 /**
  * Formats a UTC/ISO timestamp in Asia/Jakarta (WIB) using Indonesian locale.
  */
+let reportingLocale = "id";
+
+export function setReportingLocale(language) {
+  reportingLocale = language === "en" ? "en" : "id";
+}
+
 export function formatWibTimestamp(value) {
   if (!value) return "—";
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
 
-  const formatted = new Intl.DateTimeFormat("id-ID", {
+  const formatted = new Intl.DateTimeFormat(reportingLocale === "en" ? "en-GB" : "id-ID", {
     timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "short",
@@ -135,15 +141,37 @@ export function formatWibTimestamp(value) {
   return `${formatted} WIB`;
 }
 
-export function formatOperationalSummaryLine(rawStatus, updatedAt) {
+export function formatOperationalSummaryLine(rawStatus, updatedAt, language = "id") {
   const status = formatOperationalStatus(rawStatus);
   const ts = formatWibTimestamp(updatedAt);
+  const isEn = language === "en";
+  const labels = isEn
+    ? {
+        healthy: "Normal",
+        warning: "Warning",
+        degraded: "Degraded",
+        critical: "Critical",
+        offline: "Offline",
+        maintenance: "Maintenance",
+        unknown: "Unknown"
+      }
+    : {
+        healthy: "Normal",
+        warning: "Peringatan",
+        degraded: "Performa Menurun",
+        critical: "Kritis",
+        offline: "Tidak Terhubung",
+        maintenance: "Pemeliharaan",
+        unknown: "Tidak Diketahui"
+      };
+  const label = labels[status.key] || status.label;
+  const noData = isEn ? "monitoring data not available" : "Data monitoring belum tersedia";
+  const noTimestamp = isEn ? "timestamp not available" : "Waktu pembaruan tidak tersedia";
+  const lastUpdated = isEn ? "Last updated:" : "Terakhir diperbarui:";
   if (ts === "—") {
-    return status.key === "unknown"
-      ? `${status.label} · Data monitoring belum tersedia`
-      : `${status.label} · Waktu pembaruan tidak tersedia`;
+    return status.key === "unknown" ? `${label} · ${noData}` : `${label} · ${noTimestamp}`;
   }
-  return `${status.label} · Terakhir diperbarui: ${ts}`;
+  return `${label} · ${lastUpdated} ${ts}`;
 }
 
 /**

@@ -11,8 +11,10 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
 export default function EmailSettingsPage() {
+  const { t } = useT();
   const { data, loading, error, reload } = useResource("/api/internal/settings/email");
   const [authType, setAuthType] = useState("oauth2");
   const [password, setPassword] = useState("");
@@ -75,9 +77,9 @@ export default function EmailSettingsPage() {
       setRefreshToken("");
       setConfirmSaveOpen(false);
       await reload();
-      show(result.message || "Perubahan berhasil disimpan.");
+      show(result.message || t("es.saved"));
     } catch (requestError) {
-      setConfigError(requestError.message || "Perubahan belum tersimpan. Periksa koneksi dan coba lagi.");
+      setConfigError(requestError.message || t("es.saveError"));
       setConfirmSaveOpen(false);
     } finally {
       setSaving(false);
@@ -91,7 +93,7 @@ export default function EmailSettingsPage() {
     setTestError("");
     try {
       const result = await api("/api/internal/settings/email/test", { method: "POST", body: { email } });
-      show(result.message || "Email uji berhasil dikirim.");
+      show(result.message || t("es.testSent"));
     } catch (requestError) {
       setTestError(requestError.message);
     } finally {
@@ -103,11 +105,11 @@ export default function EmailSettingsPage() {
     <>
       <PageHeading
         eyebrow="INTERNAL / CONFIGURATION"
-        title="Konfigurasi email & SMTP"
-        description="Atur pengiriman invoice dan laporan operasional melalui mailbox Outlook WPT."
+        title={t("es.title")}
+        description={t("es.description")}
       />
 
-      {error && <ErrorState title="Gagal memuat konfigurasi email" message={error} onRetry={reload} />}
+      {error && <ErrorState title={t("es.loadError")} message={error} onRetry={reload} />}
 
       {loading ? (
         <SettingsSkeleton />
@@ -117,20 +119,20 @@ export default function EmailSettingsPage() {
             <section className="settings-hero">
               <div className="settings-hero-copy">
                 <span className="panel-kicker">OUTGOING MAIL · MICROSOFT 365</span>
-                <h2>{data.configured ? "SMTP siap digunakan" : "Lengkapi koneksi Outlook"}</h2>
+                <h2>{data.configured ? t("es.configured") : t("es.setup")}</h2>
                 <p>
                   {data.configured
-                    ? "Invoice, laporan barang, dan penyelesaian Smart Hands menggunakan mailbox WPT ini."
-                    : "Simpan autentikasi mailbox, lalu kirim email uji sebelum digunakan untuk pengiriman otomatis."}
+                    ? t("es.configuredText")
+                    : t("es.setupText")}
                 </p>
               </div>
-              <StatusBadge value={data.configured ? "Aktif" : "Belum aktif"} />
+              <StatusBadge value={data.configured ? t("es.active") : t("es.inactive")} />
             </section>
 
             {hasUnsavedChanges && (
               <div style={{ marginBottom: "16px" }}>
                 <InlineNotice tone="warning">
-                  Anda memiliki perubahan yang belum disimpan. Simpan konfigurasi atau batalkan untuk kembali ke nilai tersimpan.
+                  {t("es.unsaved")}
                 </InlineNotice>
               </div>
             )}
@@ -139,47 +141,47 @@ export default function EmailSettingsPage() {
               <section className="panel settings-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="panel-kicker">PENGATURAN OUTLOOK</span>
-                    <h2>Pengirim WPT</h2>
+                    <span className="panel-kicker">{t("es.outlookKicker")}</span>
+                    <h2>{t("es.sender")}</h2>
                   </div>
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() => setShowSecrets((prev) => !prev)}
                   >
-                    {showSecrets ? "Sembunyikan input" : "Tampilkan input"}
+                    {showSecrets ? t("es.hideSecrets") : t("es.showSecrets")}
                   </Button>
                 </div>
 
                 <dl className="settings-details">
                   <div>
-                    <dt>Mailbox pengirim</dt>
+                    <dt>{t("es.mailbox")}</dt>
                     <dd>{data.from || "cs@wptech.co.id"}</dd>
                   </div>
                   <div>
-                    <dt>SMTP server</dt>
+                    <dt>{t("es.smtpServer")}</dt>
                     <dd>
                       {data.host || "smtp.office365.com"} · port {data.port || 587}
                     </dd>
                   </div>
                   <div>
-                    <dt>Koneksi</dt>
+                    <dt>{t("es.connection")}</dt>
                     <dd>{data.secure ? "TLS langsung" : "STARTTLS"}</dd>
                   </div>
                 </dl>
 
                 <form className="settings-config-form" onSubmit={requestSave}>
                   <label>
-                    Metode autentikasi
+                    {t("es.authMethod")}
                     <select value={authType} onChange={(event) => setAuthType(event.target.value)}>
-                      <option value="oauth2">OAuth 2.0 (disarankan untuk Microsoft 365)</option>
-                      <option value="basic">Kata sandi / app password (SMTP AUTH)</option>
+                      <option value="oauth2">{t("es.authOAuth")}</option>
+                      <option value="basic">{t("es.authBasic")}</option>
                     </select>
                   </label>
 
                   {authType === "basic" ? (
                     <label>
-                      Kata sandi atau app password
+                      {t("es.basicPassword")}
                       <input
                         type={showSecrets ? "text" : "password"}
                         autoComplete="new-password"
@@ -187,8 +189,8 @@ export default function EmailSettingsPage() {
                         onChange={(event) => setPassword(event.target.value)}
                         placeholder={
                           data.passwordSet
-                            ? "Kosongkan untuk mempertahankan kredensial tersimpan"
-                            : "Masukkan kredensial mailbox"
+                            ? t("es.keepCredentials")
+                            : t("es.enterCredentials")
                         }
                         required={!data.passwordSet}
                       />
@@ -196,20 +198,20 @@ export default function EmailSettingsPage() {
                   ) : (
                     <>
                       <label>
-                        Microsoft Entra application (client) ID
+                        {t("es.clientId")}
                         <input
                           value={clientId}
                           onChange={(event) => setClientId(event.target.value)}
                           placeholder={
                             data.oauthConfigured
-                              ? "Kosongkan untuk mempertahankan nilai tersimpan"
-                              : "Client ID aplikasi"
+                              ? t("es.keepCredentials")
+                              : t("es.clientIdPlaceholder")
                           }
                           required={!data.oauthConfigured}
                         />
                       </label>
                       <label>
-                        Client secret
+                        {t("es.clientSecret")}
                         <input
                           type={showSecrets ? "text" : "password"}
                           autoComplete="new-password"
@@ -217,14 +219,14 @@ export default function EmailSettingsPage() {
                           onChange={(event) => setClientSecret(event.target.value)}
                           placeholder={
                             data.oauthConfigured
-                              ? "Kosongkan untuk mempertahankan kredensial tersimpan"
-                              : "Client secret"
+                              ? t("es.keepCredentials")
+                              : t("es.clientSecretPlaceholder")
                           }
                           required={!data.oauthConfigured}
                         />
                       </label>
                       <label>
-                        Refresh token
+                        {t("es.refreshToken")}
                         <input
                           type={showSecrets ? "text" : "password"}
                           autoComplete="new-password"
@@ -232,19 +234,19 @@ export default function EmailSettingsPage() {
                           onChange={(event) => setRefreshToken(event.target.value)}
                           placeholder={
                             data.oauthConfigured
-                              ? "Kosongkan untuk mempertahankan kredensial tersimpan"
-                              : "Refresh token dengan izin SMTP.Send"
+                              ? t("es.keepCredentials")
+                              : t("es.refreshTokenPlaceholder")
                           }
                           required={!data.oauthConfigured}
                         />
                       </label>
                       <label>
-                        OAuth token endpoint
+                        {t("es.tokenEndpoint")}
                         <input
                           type="url"
                           value={oauthTokenUrl}
                           onChange={(event) => setOauthTokenUrl(event.target.value)}
-                          placeholder="https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/token"
+                          placeholder={t("es.tokenPlaceholder")}
                           required
                         />
                       </label>
@@ -252,7 +254,7 @@ export default function EmailSettingsPage() {
                   )}
 
                   <p className="settings-footnote">
-                    Rahasia disimpan terenkripsi di server dan tidak pernah ditampilkan kembali. Pastikan SMTP AUTH diizinkan untuk mailbox; OAuth memerlukan izin SMTP.Send.
+                    {t("es.footnote")}
                   </p>
 
                   {configError && (
@@ -263,11 +265,11 @@ export default function EmailSettingsPage() {
 
                   <div className="button-row" style={{ flexWrap: "wrap", gap: "8px" }}>
                     <Button type="submit" disabled={saving}>
-                      {saving ? "Menyimpan..." : "Simpan konfigurasi"}
+                      {saving ? t("es.saving") : t("es.save")}
                     </Button>
                     {hasUnsavedChanges && (
                       <Button type="button" variant="secondary" onClick={resetDraft} disabled={saving}>
-                        Batalkan perubahan
+                        {t("es.cancelChanges")}
                       </Button>
                     )}
                   </div>
@@ -277,39 +279,39 @@ export default function EmailSettingsPage() {
               <section className="panel settings-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="panel-kicker">DIAGNOSTIK</span>
-                    <h2>Kirim email uji</h2>
+                    <span className="panel-kicker">{t("es.diagnosticKicker")}</span>
+                    <h2>{t("es.testTitle")}</h2>
                   </div>
                 </div>
                 <dl className="settings-details">
                   <div>
-                    <dt>Pengirim</dt>
+                    <dt>{t("es.sender")}</dt>
                     <dd>{data.from || "cs@wptech.co.id"}</dd>
                   </div>
                   <div>
-                    <dt>Status koneksi</dt>
-                    <dd>{data.configured ? "Siap diuji" : "Simpan autentikasi terlebih dahulu"}</dd>
+                    <dt>{t("es.connectionStatus")}</dt>
+                    <dd>{data.configured ? t("es.readyToTest") : t("es.saveAuthFirst")}</dd>
                   </div>
                 </dl>
                 <form className="settings-test-form" onSubmit={sendTest}>
                   <label>
-                    Alamat email tujuan
+                    {t("es.testTo")}
                     <input
                       type="email"
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
-                      placeholder="email-penerima@perusahaan.co.id"
+                      placeholder={t("es.testToPlaceholder")}
                       required
                     />
                   </label>
-                  <p>Email uji memverifikasi koneksi Outlook dan memastikan mailbox WPT dapat mengirim pesan.</p>
+                  <p>{t("es.testHint")}</p>
                   {testError && (
                     <div className="form-error" role="alert">
                       {testError}
                     </div>
                   )}
                   <Button type="submit" disabled={testing || !data.configured}>
-                    {testing ? "Mengirim..." : "Uji koneksi & kirim"}
+                    {testing ? t("es.sending") : t("es.sendTest")}
                   </Button>
                 </form>
               </section>
@@ -317,7 +319,7 @@ export default function EmailSettingsPage() {
 
             <div style={{ marginTop: "16px" }}>
               <InlineNotice>
-                Pengiriman otomatis: invoice yang diterbitkan, laporan barang masuk, dan laporan Smart Hands yang selesai dikirim menggunakan {data.from || "cs@wptech.co.id"}.
+                {t("es.autoNotice", { from: data.from || "cs@wptech.co.id" })}
               </InlineNotice>
             </div>
           </>
@@ -326,9 +328,9 @@ export default function EmailSettingsPage() {
 
       {confirmSaveOpen && (
         <ConfirmDialog
-          title="Simpan konfigurasi email?"
-          message="Pengaturan autentikasi SMTP/OAuth mailbox keluar WPT akan diperbarui di server."
-          confirmLabel="Ya, simpan konfigurasi"
+          title={t("es.saveTitle")}
+          message={t("es.saveMessage")}
+          confirmLabel={t("es.saveConfirm")}
           onConfirm={confirmSaveConfiguration}
           onClose={() => setConfirmSaveOpen(false)}
           busy={saving}

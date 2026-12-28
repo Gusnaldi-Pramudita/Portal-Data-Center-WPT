@@ -15,9 +15,11 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatWibTimestamp } from "../../utils/operationalStatus.js";
 
 export default function CustomerTicketsPage() {
+  const { t } = useT();
   const { user } = useAuth();
   const canView = user.permissions?.tickets === true;
   const canRequest = user.permissions?.requestSmartHands === true;
@@ -39,11 +41,18 @@ export default function CustomerTicketsPage() {
     });
   }, [allTickets, query, statusFilter]);
 
+  const statusLabels = {
+    all: t("ct.allStatus"),
+    Menunggu: t("ct.statusPending"),
+    "Dalam proses": t("ct.statusInProgress"),
+    Selesai: t("ct.statusCompleted")
+  };
+
   const columns = [
-    { key: "id", label: "REFERENSI" },
+    { key: "id", label: t("ct.refHeader") },
     {
       key: "title",
-      label: "PERMINTAAN",
+      label: t("ct.titleHeader"),
       render: (row) => (
         <div>
           <strong>{row.title}</strong>
@@ -51,31 +60,35 @@ export default function CustomerTicketsPage() {
         </div>
       )
     },
-    { key: "location", label: "LOKASI" },
-    { key: "priority", label: "PRIORITAS" },
+    { key: "location", label: t("ct.locationHeader") },
+    { key: "priority", label: t("ct.priorityHeader"), render: (row) => row.priority === "Tinggi" ? t("ct.priority_Tinggi") : row.priority === "Kritis" ? t("ct.priority_Kritis") : row.priority },
     {
       key: "status",
-      label: "STATUS",
+      label: t("ct.statusHeader"),
       render: (row) => <IncidentStatusBadge status={row.status} />
     },
-    { key: "assignee", label: "PIC WPT" },
-    { key: "updatedAt", label: "DIPERBARUI (WIB)", render: (row) => formatWibTimestamp(row.updatedAt) }
+    {
+      key: "assignee",
+      label: t("ct.assigneeHeader"),
+      render: (row) => (row.assignee && row.assignee !== "Belum ditugaskan" ? row.assignee : t("ct.unassigned"))
+    },
+    { key: "updatedAt", label: t("ct.updatedHeader"), render: (row) => formatWibTimestamp(row.updatedAt) }
   ];
 
   const fields = [
-    { name: "title", label: "Judul layanan", placeholder: "Contoh: Pemeriksaan status server" },
+    { name: "title", label: t("ct.fieldTitle"), placeholder: t("ct.fieldTitlePlaceholder") },
     {
       name: "description",
-      label: "Detail permintaan",
+      label: t("ct.fieldDescription"),
       type: "textarea",
-      placeholder: "Jelaskan tindakan operasional yang Anda butuhkan."
+      placeholder: t("ct.fieldDescriptionPlaceholder")
     },
-    { name: "location", label: "Lokasi / posisi rack", placeholder: "Contoh: A-03-U18" },
+    { name: "location", label: t("ct.fieldLocation"), placeholder: t("ct.fieldLocationPlaceholder") },
     {
       name: "priority",
-      label: "Prioritas",
+      label: t("ct.fieldPriority"),
       type: "select",
-      options: ["Normal", "Tinggi", "Kritis"].map((value) => ({ value, label: value }))
+      options: ["Normal", "Tinggi", "Kritis"].map((value) => ({ value, label: t(`ct.priority_${value}`) }))
     }
   ];
 
@@ -83,8 +96,8 @@ export default function CustomerTicketsPage() {
     const result = await api("/api/customer/tickets", { method: "POST", body: values });
     show(
       result.notification?.message
-        ? `Permintaan Smart Hands tercatat. ${result.notification.message}`
-        : "Permintaan Smart Hands berhasil dikirim ke tim WPT."
+        ? `${t("ct.successPrefix")} ${result.notification.message}`
+        : t("ct.successFallback")
     );
     await reload();
   }
@@ -92,13 +105,13 @@ export default function CustomerTicketsPage() {
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / SERVICE DESK"
-        title="Smart Hands"
-        description="Ajukan dan pantau permintaan layanan operasional untuk server perusahaan Anda."
+        eyebrow={t("ct.pageEyebrow")}
+        title={t("ct.pageTitle")}
+        description={t("ct.pageDescription")}
         action={
           canRequest ? (
             <Button icon="plus" onClick={() => setCreateOpen(true)}>
-              Request layanan
+              {t("ct.requestService")}
             </Button>
           ) : null
         }
@@ -106,8 +119,8 @@ export default function CustomerTicketsPage() {
 
       {canView && !loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total request" value={allTickets.length} note="Riwayat permintaan perusahaan" icon="ticket" tone="blue" />
-          <StatCard label="Sedang aktif" value={activeCount} note="Menunggu / dalam penanganan WPT" icon="activity" tone="amber" />
+          <StatCard label={t("ct.statTotal")} value={allTickets.length} note={t("ct.statTotalNote")} icon="ticket" tone="blue" />
+          <StatCard label={t("ct.statActive")} value={activeCount} note={t("ct.statActiveNote")} icon="activity" tone="amber" />
         </div>
       )}
 
@@ -115,48 +128,45 @@ export default function CustomerTicketsPage() {
         <section className="panel">
           <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
             <div>
-              <h2>Riwayat permintaan</h2>
+              <h2>{t("ct.listTitle")}</h2>
               <p>
-                Menampilkan {filteredTickets.length} dari {allTickets.length} request yang diajukan.
+                {t("ct.listSummary", { filtered: filteredTickets.length, total: allTickets.length })}
               </p>
             </div>
             <div className="toolbar-controls">
               <select
                 className="table-select"
-                aria-label="Filter status permintaan"
+                aria-label={t("ct.filterStatus")}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="all">Semua status</option>
-                <option value="Menunggu">Menunggu</option>
-                <option value="Dalam proses">Dalam proses</option>
-                <option value="Selesai">Selesai</option>
+                {Object.entries(statusLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </select>
-              <SearchBox value={query} onChange={setQuery} placeholder="Cari tiket atau lokasi..." />
+              <SearchBox value={query} onChange={setQuery} placeholder={t("ct.searchPlaceholder")} />
             </div>
           </div>
           {error ? (
-            <ErrorState title="Gagal memuat riwayat Smart Hands" message={error} onRetry={reload} />
+            <ErrorState title={t("ct.loadError")} message={error} onRetry={reload} />
           ) : loading ? (
             <TableSkeleton rows={4} columns={columns.length} />
           ) : (
-            <DataTable columns={columns} rows={filteredTickets} empty="Belum ada request Smart Hands." />
+            <DataTable columns={columns} rows={filteredTickets} empty={t("ct.empty")} />
           )}
         </section>
       )}
 
       {!canView && canRequest && (
-        <InlineNotice>
-          Izin khusus: akun Anda dapat membuat request Smart Hands, tetapi tidak memiliki izin melihat riwayat tiket.
-        </InlineNotice>
+        <InlineNotice>{t("ct.notice")}</InlineNotice>
       )}
 
       <Toast />
       {createOpen && canRequest && (
         <FormModal
-          title="Request Smart Hands"
+          title={t("ct.createTitle")}
           fields={fields}
-          submitLabel="Kirim permintaan"
+          submitLabel={t("ct.submitLabel")}
           onClose={() => setCreateOpen(false)}
           onSubmit={create}
         />

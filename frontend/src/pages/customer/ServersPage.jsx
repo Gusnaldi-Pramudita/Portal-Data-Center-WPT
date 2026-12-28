@@ -17,9 +17,11 @@ import {
 } from "../../components/ui/index.jsx";
 import { useAuth } from "../../auth.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatOperationalSummaryLine } from "../../utils/operationalStatus.js";
 
 export default function ServersPage() {
+  const { t, language } = useT();
   const { user } = useAuth();
   const { data, loading, error, reload } = useResource("/api/customer/servers");
   const [filter, setFilter] = useState("Semua");
@@ -27,6 +29,14 @@ export default function ServersPage() {
   const [detailServer, setDetailServer] = useState(null);
 
   const allServers = data || [];
+  const statusLabels = {
+    Aktif: t("cs.statusAktif"),
+    Maintenance: t("cs.statusMaintenance"),
+    Down: t("cs.statusDown"),
+    Planned: t("cs.statusPlanned"),
+    Offline: t("cs.statusOffline")
+  };
+  const statusLabel = (value) => statusLabels[value] || value;
   const activeCount = useMemo(() => allServers.filter((s) => s.status === "Aktif").length, [allServers]);
   const statuses = useMemo(
     () => ["Semua", ...Array.from(new Set(allServers.map((s) => s.status).filter(Boolean)))],
@@ -47,14 +57,14 @@ export default function ServersPage() {
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / INFRASTRUCTURE"
-        title="Server & layanan saya"
-        description="Inventaris server, colocation, dan layanan Data Center yang terhubung ke akun perusahaan Anda."
+        eyebrow={t("cs.pageEyebrow")}
+        title={t("cs.pageTitle")}
+        description={t("cs.pageDescription")}
         action={
           user.permissions?.requestSmartHands ? (
             <Link className="button button-primary" to="/portal/tickets">
               <Icon name="ticket" size={15} />
-              <span>Request Smart Hands</span>
+              <span>{t("cs.requestSmartHands")}</span>
             </Link>
           ) : null
         }
@@ -62,23 +72,21 @@ export default function ServersPage() {
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total perangkat" value={allServers.length} note="Terdaftar atas akun Anda" icon="server" tone="blue" />
-          <StatCard label="Layanan aktif" value={activeCount} note="Status operasional aktif" icon="check" tone="green" />
+          <StatCard label={t("cs.statDevices")} value={allServers.length} note={t("cs.statDevicesNote")} icon="server" tone="blue" />
+          <StatCard label={t("cs.statActive")} value={activeCount} note={t("cs.statActiveNote")} icon="check" tone="green" />
         </div>
       )}
 
       <div style={{ marginBottom: "16px" }}>
-        <InlineNotice>
-          Status berasal dari pencatatan layanan WPT. Integrasi telemetry real-time dapat ditambahkan sesuai kesiapan infrastruktur.
-        </InlineNotice>
+        <InlineNotice>{t("cs.notice")}</InlineNotice>
       </div>
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Perangkat terdaftar</h2>
+            <h2>{t("cs.listTitle")}</h2>
             <p>
-              Menampilkan {servers.length} dari {allServers.length} perangkat pada akun customer Anda.
+              {t("cs.listSummary", { filtered: servers.length, total: allServers.length })}
             </p>
           </div>
           <div className="toolbar-controls">
@@ -90,16 +98,16 @@ export default function ServersPage() {
                   className={filter === value ? "filter-active" : ""}
                   onClick={() => setFilter(value)}
                 >
-                  {value}
+                  {value === "Semua" ? t("cs.filterAll") : statusLabel(value)}
                 </button>
               ))}
             </div>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari hostname, layanan, lokasi..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("cs.searchPlaceholder")} />
           </div>
         </div>
 
         {error ? (
-          <ErrorState title="Gagal memuat daftar server" message={error} onRetry={reload} />
+          <ErrorState title={t("cs.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <ServerGridSkeleton />
         ) : servers.length ? (
@@ -116,34 +124,34 @@ export default function ServersPage() {
                 <p>{server.service}</p>
                 <dl>
                   <div>
-                    <dt>Lokasi</dt>
+                    <dt>{t("cs.location")}</dt>
                     <dd>{server.location}</dd>
                   </div>
                   <div>
-                    <dt>Serial number</dt>
+                    <dt>{t("cs.serial")}</dt>
                     <dd>{server.serial || "—"}</dd>
                   </div>
                   <div>
-                    <dt>Catatan aset</dt>
-                    <dd>{server.assetId || "Catatan lama"}</dd>
+                    <dt>{t("cs.assetNote")}</dt>
+                    <dd>{server.assetId || t("cs.legacyNote")}</dd>
                   </div>
                   <div>
-                    <dt>Status telemetry</dt>
+                    <dt>{t("cs.telemetry")}</dt>
                     <dd>
                       <OperationalStatusBadge status={server.monitoringStatus || null} />
                       <small className="cell-sub">
-                        {formatOperationalSummaryLine(server.monitoringStatus || null, server.monitoringUpdatedAt)}
+                        {formatOperationalSummaryLine(server.monitoringStatus || null, server.monitoringUpdatedAt, language)}
                       </small>
                     </dd>
                   </div>
                 </dl>
                 <div className="button-row" style={{ marginTop: "12px", flexWrap: "wrap" }}>
                   <Button type="button" variant="secondary" onClick={() => setDetailServer(server)}>
-                    Detail layanan
+                    {t("cs.detailService")}
                   </Button>
                   {user.permissions?.requestSmartHands && (
                     <Link className="button button-primary" to="/portal/tickets">
-                      Smart Hands
+                      {t("cs.smartHands")}
                     </Link>
                   )}
                 </div>
@@ -151,12 +159,12 @@ export default function ServersPage() {
             ))}
           </div>
         ) : (
-          <EmptyState title="Belum ada perangkat yang sesuai dengan filter." icon="server" />
+          <EmptyState title={t("cs.empty")} icon="server" />
         )}
       </section>
 
       {detailServer && (
-        <Modal title={`Detail Layanan — ${detailServer.hostname}`} onClose={() => setDetailServer(null)}>
+        <Modal title={t("cs.modalTitle", { hostname: detailServer.hostname })} onClose={() => setDetailServer(null)}>
           <div className="detail-stack">
             <div className="detail-header-row">
               <div>
@@ -167,24 +175,27 @@ export default function ServersPage() {
             </div>
             <dl className="detail-kv-grid">
               <div>
-                <dt>Hostname</dt>
+                <dt>{t("cs.hostname")}</dt>
                 <dd>{detailServer.hostname}</dd>
               </div>
               <div>
-                <dt>Serial Number</dt>
+                <dt>{t("cs.serial")}</dt>
                 <dd>{detailServer.serial || "—"}</dd>
               </div>
               <div>
-                <dt>ID Aset</dt>
-                <dd>{detailServer.assetId || "Catatan lama"}</dd>
+                <dt>{t("cs.assetId")}</dt>
+                <dd>{detailServer.assetId || t("cs.legacyNote")}</dd>
               </div>
               <div>
-                <dt>Persetujuan</dt>
-                <dd>{detailServer.approvalId || (detailServer.assetId ? "Dicatat oleh WPT" : "Catatan lama")}</dd>
+                <dt>{t("cs.approval")}</dt>
+                <dd>
+                  {detailServer.approvalId ||
+                    (detailServer.assetId ? t("cs.wptRecorded") : t("cs.legacyNote"))}
+                </dd>
               </div>
               {detailServer.requestedBy && (
                 <div>
-                  <dt>Diajukan Oleh</dt>
+                  <dt>{t("cs.requestedBy")}</dt>
                   <dd>
                     {detailServer.requestedBy}
                     {detailServer.requestedAt ? ` · ${formatDate(detailServer.requestedAt, true)}` : ""}
@@ -193,20 +204,22 @@ export default function ServersPage() {
               )}
               {detailServer.approvedAt && (
                 <div>
-                  <dt>Disetujui</dt>
+                  <dt>{t("cs.approved")}</dt>
                   <dd>
-                    {formatDate(detailServer.approvedAt, true)} oleh {detailServer.approvedBy || "Admin WPT"}
+                    {formatDate(detailServer.approvedAt, true)} {t("cs.approvedBy", {
+                      name: detailServer.approvedBy || "WPT Admin"
+                    })}
                   </dd>
                 </div>
               )}
             </dl>
             <div className="modal-actions">
               <Button type="button" variant="secondary" onClick={() => setDetailServer(null)}>
-                Tutup
+                {t("cs.close")}
               </Button>
               {user.permissions?.requestSmartHands && (
                 <Link className="button button-primary" to="/portal/tickets">
-                  Ajukan Smart Hands
+                  {t("cs.requestSmartHands")}
                 </Link>
               )}
             </div>

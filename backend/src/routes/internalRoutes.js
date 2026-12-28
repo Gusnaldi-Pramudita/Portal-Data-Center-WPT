@@ -42,6 +42,7 @@ router.get("/settings/email", requireRole("admin"), settings.emailSettings);
 router.put("/settings/email", requireRole("admin"), requireJsonObject, settings.updateEmailSettings);
 router.post("/settings/email/test", requireRole("admin"), requireJsonObject, settings.testEmail);
 
+router.get("/billing/status", requireRole("admin"), billingProxy.status);
 router.get("/billing/summary", billingProxy.summary);
 router.get("/billing/customers", billingProxy.listCustomers);
 router.post("/billing/customers", requireRole("admin"), requireJsonObject, billingProxy.createCustomer);

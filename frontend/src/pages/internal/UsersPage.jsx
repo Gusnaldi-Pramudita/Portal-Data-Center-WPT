@@ -14,26 +14,46 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
-const permissionOptions = [
-  { key: "servers", title: "Lihat server", description: "Daftar dan detail perangkat milik customer." },
-  { key: "requestInventory", title: "Inventaris & request barang", description: "Lihat audit barang dan ajukan pergerakan masuk/keluar untuk persetujuan WPT." },
-  { key: "tickets", title: "Lihat riwayat Smart Hands", description: "Status dan riwayat permintaan layanan." },
-  { key: "requestSmartHands", title: "Ajukan Smart Hands", description: "Membuat request operasional baru." },
-  { key: "invoices", title: "Lihat invoice", description: "Daftar tagihan dan unduhan PDF." },
-  { key: "arrivalRequests", title: "Ajukan kedatangan", description: "Membuat dan memantau permintaan kunjungan ke Data Center." },
-  { key: "manageStaff", title: "Kelola akun staff", description: "Customer admin dapat membuat staff dengan izin yang lebih terbatas." }
+const permissionKeys = [
+  "servers",
+  "requestInventory",
+  "tickets",
+  "requestSmartHands",
+  "invoices",
+  "arrivalRequests",
+  "manageStaff"
 ];
 
-const defaultPermissions = Object.fromEntries(permissionOptions.map(({ key }) => [key, true]));
+function permissionOptions(t) {
+  return [
+    { key: "servers", title: t("u.permissionServers"), description: t("u.permissionServersDescription") },
+    { key: "requestInventory", title: t("u.permissionInventory"), description: t("u.permissionInventoryDescription") },
+    { key: "tickets", title: t("u.permissionTickets"), description: t("u.permissionTicketsDescription") },
+    { key: "requestSmartHands", title: t("u.permissionSmartHands"), description: t("u.permissionSmartHandsDescription") },
+    { key: "invoices", title: t("u.permissionInvoices"), description: t("u.permissionInvoicesDescription") },
+    { key: "arrivalRequests", title: t("u.permissionArrivals"), description: t("u.permissionArrivalsDescription") },
+    { key: "manageStaff", title: t("u.permissionManageStaff"), description: t("u.permissionManageStaffDescription") }
+  ];
+}
 
-function formatAccountStatus(user) {
-  if (user.accountStatus === "pending") return "Menunggu persetujuan";
-  if (user.accountStatus === "rejected") return "Ditolak";
-  return "Aktif";
+function defaultPermissionsFor(t) {
+  return Object.fromEntries(permissionKeys.map((key) => [key, true]));
+}
+
+function formatAccountStatus(user, t) {
+  if (user.accountStatus === "pending") return t("u.statusPending");
+  if (user.accountStatus === "rejected") return t("u.statusRejected");
+  return t("u.statusActive");
+}
+
+function formatUserDate(value) {
+  return value ? new Date(value).toLocaleDateString(document.documentElement.lang === "en" ? "en-GB" : "id-ID") : "—";
 }
 
 export default function UsersPage() {
+  const { t } = useT();
   const { data, loading, error, reload } = useResource("/api/internal/users");
   const [dialogUser, setDialogUser] = useState(undefined);
   const [detailUser, setDetailUser] = useState(null);
@@ -108,16 +128,16 @@ export default function UsersPage() {
       render: (user) =>
         user.role === "client" ? (
           <span className="permission-summary">
-            {permissionOptions.filter(({ key }) => user.permissions?.[key]).length} dari {permissionOptions.length} modul aktif
+            {permissionOptions(t).filter(({ key }) => user.permissions?.[key]).length} {t("u.modulesActive")}
           </span>
         ) : (
-          "Seluruh modul internal"
+          t("u.allInternalModules")
         )
     },
     {
       key: "status",
       label: "STATUS",
-      render: (user) => <StatusBadge value={formatAccountStatus(user)} />
+      render: (user) => <StatusBadge value={formatAccountStatus(user, t)} />
     },
     {
       key: "actions",
@@ -138,7 +158,7 @@ export default function UsersPage() {
   const pendingColumns = [
     {
       key: "name",
-      label: "PEMOHON",
+      label: t("u.pendingHeader"),
       render: (user) => (
         <div>
           <strong>{user.name}</strong>
@@ -146,16 +166,16 @@ export default function UsersPage() {
         </div>
       )
     },
-    { key: "company", label: "PERUSAHAAN" },
+    { key: "company", label: t("u.companyHeader") },
     {
       key: "requestedAt",
-      label: "TANGGAL DAFTAR",
-      render: (user) => (user.requestedAt ? new Date(user.requestedAt).toLocaleDateString("id-ID") : "—")
+      label: t("u.requestedHeader"),
+      render: (user) => formatUserDate(user.requestedAt)
     },
     {
       key: "actions",
       label: "",
-      render: (user) => <Button onClick={() => setDialogUser(user)}>Tinjau permohonan</Button>
+      render: (user) => <Button onClick={() => setDialogUser(user)}>{t("u.reviewRequest")}</Button>
     }
   ];
 
@@ -168,12 +188,12 @@ export default function UsersPage() {
     show(
       result.notification?.message ||
         (values.accountStatus === "active"
-          ? "Akun customer disetujui dan kini dapat masuk."
+          ? t("u.approved")
           : values.accountStatus === "rejected"
-            ? "Permohonan akun ditolak."
+            ? t("u.rejected")
             : values.id
-              ? "Akun dan izin berhasil diperbarui."
-              : "Akun berhasil dibuat.")
+              ? t("u.updated")
+              : t("u.created"))
     );
     await reload();
   }
@@ -182,23 +202,23 @@ export default function UsersPage() {
     <>
       <PageHeading
         eyebrow="INTERNAL / ACCESS CONTROL"
-        title="Pengguna & akses"
-        description="Kelola akun tim WPT, customer perusahaan, persetujuan pendaftaran, dan hak akses modul."
+        title={t("u.title")}
+        description={t("u.description")}
         action={
           <Button icon="plus" onClick={() => setDialogUser(null)}>
-            Tambah pengguna
+            {t("u.addUser")}
           </Button>
         }
       />
 
       <div className="stats-grid">
-        <StatCard label="Total akun" value={allUsers.length} note="Seluruh akun terdaftar" icon="users" tone="blue" />
-        <StatCard label="Customer admin" value={customerAdminCount} note="Akun perusahaan utama" icon="grid" tone="green" />
-        <StatCard label="Staff customer" value={staffCount} note="Akun delegasi customer" icon="users" tone="slate" />
+        <StatCard label={t("u.totalAccounts")} value={allUsers.length} note={t("u.allAccounts")} icon="users" tone="blue" />
+        <StatCard label={t("u.customerAdmin")} value={customerAdminCount} note={t("u.primaryAccount")} icon="grid" tone="green" />
+        <StatCard label={t("u.staffCustomer")} value={staffCount} note={t("u.staffDelegation")} icon="users" tone="slate" />
         <StatCard
-          label="Menunggu tinjauan"
+          label={t("u.pendingReview")}
           value={pendingUsers.length}
-          note={`${adminCount} admin internal WPT`}
+          note={`${adminCount} ${t("u.internalAdmins")}`}
           icon="approval"
           tone="amber"
         />
@@ -208,8 +228,8 @@ export default function UsersPage() {
         <section className="panel pending-users-panel" style={{ marginBottom: "16px" }}>
           <div className="table-toolbar">
             <div>
-              <h2>Permohonan customer baru</h2>
-              <p>{pendingUsers.length} pendaftaran menunggu pemeriksaan dan pengaturan izin modul.</p>
+              <h2>{t("u.pendingTitle")}</h2>
+              <p>{t("u.pendingSummary", { count: pendingUsers.length })}</p>
             </div>
           </div>
           <DataTable columns={pendingColumns} rows={pendingUsers} />
@@ -219,108 +239,106 @@ export default function UsersPage() {
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Direktori pengguna & customer</h2>
-            <p>
-              Menampilkan {filteredUsers.length} dari {allUsers.length} akun terdaftar.
-            </p>
+            <h2>{t("u.listTitle")}</h2>
+            <p>{t("u.listSummary", { filtered: filteredUsers.length, total: allUsers.length })}</p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter jenis akun"
+              aria-label={t("u.filterRole")}
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
             >
-              <option value="all">Semua peran</option>
-              <option value="customer">Customer admin</option>
-              <option value="staff">Staff customer</option>
-              <option value="admin">Admin WPT</option>
+              <option value="all">{t("u.allRoles")}</option>
+              <option value="customer">{t("u.customerAdmin")}</option>
+              <option value="staff">{t("u.staffCustomer")}</option>
+              <option value="admin">{t("u.adminWpt")}</option>
             </select>
             <select
               className="table-select"
-              aria-label="Filter status akun"
+              aria-label={t("u.filterStatus")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="all">Semua status</option>
-              <option value="active">Aktif</option>
-              <option value="pending">Menunggu</option>
-              <option value="rejected">Ditolak</option>
+              <option value="all">{t("u.allStatuses")}</option>
+              <option value="active">{t("u.statusActive")}</option>
+              <option value="pending">{t("u.statusPending")}</option>
+              <option value="rejected">{t("u.statusRejected")}</option>
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari nama, email, perusahaan..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("u.searchPlaceholder")} />
           </div>
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat daftar pengguna" message={error} onRetry={reload} />
+          <ErrorState title={t("u.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={5} columns={columns.length} />
         ) : (
-          <DataTable columns={columns} rows={filteredUsers} empty="Tidak ada akun yang cocok dengan filter pencarian." />
+          <DataTable columns={columns} rows={filteredUsers} empty={t("u.empty")} />
         )}
       </section>
 
       <Toast />
 
       {detailUser && (
-        <Modal title={`Detail Akun — ${detailUser.name}`} onClose={() => setDetailUser(null)}>
-          <div className="detail-stack">
-            <div className="detail-header-row">
-              <div>
-                <strong>{detailUser.company || detailUser.customerName || "Internal WPT"}</strong>
-                <div className="cell-sub">{detailUser.email}</div>
-              </div>
-              <StatusBadge value={formatAccountStatus(detailUser)} />
-            </div>
-            <dl className="detail-kv-grid">
-              <div>
-                <dt>Peran Portal</dt>
-                <dd>
-                  {detailUser.role === "admin"
-                    ? "Admin WPT"
-                    : detailUser.accountType === "staff"
-                      ? "Staff customer"
-                      : "Customer admin"}
-                </dd>
-              </div>
-              <div>
-                <dt>Tanggal Daftar</dt>
-                <dd>{detailUser.requestedAt ? new Date(detailUser.requestedAt).toLocaleDateString("id-ID") : "—"}</dd>
-              </div>
-            </dl>
-            {detailUser.role === "client" && (
-              <div>
-                <strong style={{ display: "block", marginBottom: "8px", color: "var(--color-ink)" }}>
-                  Izin Modul Aktif
-                </strong>
-                <div className="tag-list">
-                  {permissionOptions
-                    .filter(({ key }) => detailUser.permissions?.[key])
-                    .map(({ key, title }) => (
-                      <span key={key}>{title}</span>
-                    ))}
-                  {permissionOptions.every(({ key }) => !detailUser.permissions?.[key]) && (
-                    <span>Tidak ada modul aktif</span>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="modal-actions">
-              <Button type="button" variant="secondary" onClick={() => setDetailUser(null)}>
-                Tutup
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  const target = detailUser;
-                  setDetailUser(null);
-                  setDialogUser(target);
-                }}
-              >
-                Kelola akun
-              </Button>
-            </div>
-          </div>
-        </Modal>
+        <Modal title={`${t("u.detailTitle")} — ${detailUser.name}`} onClose={() => setDetailUser(null)}>
+                  <div className="detail-stack">
+                    <div className="detail-header-row">
+                      <div>
+                        <strong>{detailUser.company || detailUser.customerName || t("u.internalWpt")}</strong>
+                        <div className="cell-sub">{detailUser.email}</div>
+                      </div>
+                      <StatusBadge value={formatAccountStatus(detailUser, t)} />
+                    </div>
+                    <dl className="detail-kv-grid">
+                      <div>
+                        <dt>{t("u.portalRole")}</dt>
+                        <dd>
+                          {detailUser.role === "admin"
+                            ? t("u.adminWpt")
+                            : detailUser.accountType === "staff"
+                              ? t("u.staffCustomer")
+                              : t("u.customerAdmin")}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{t("u.requestedHeader")}</dt>
+                        <dd>{formatUserDate(detailUser.requestedAt)}</dd>
+                      </div>
+                    </dl>
+                    {detailUser.role === "client" && (
+                      <div>
+                        <strong style={{ display: "block", marginBottom: "8px", color: "var(--color-ink)" }}>
+                          {t("u.activeModules")}
+                        </strong>
+                        <div className="tag-list">
+                          {permissionOptions(t)
+                            .filter(({ key }) => detailUser.permissions?.[key])
+                            .map(({ key, title }) => (
+                              <span key={key}>{title}</span>
+                            ))}
+                          {permissionOptions(t).every(({ key }) => !detailUser.permissions?.[key]) && (
+                            <span>{t("u.noActiveModules")}</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <div className="modal-actions">
+                      <Button type="button" variant="secondary" onClick={() => setDetailUser(null)}>
+                        {t("u.close")}
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const target = detailUser;
+                          setDetailUser(null);
+                          setDialogUser(target);
+                        }}
+                      >
+                        {t("u.manageAccount")}
+                      </Button>
+                    </div>
+                  </div>
+                </Modal>
       )}
 
       {dialogUser !== undefined && (
@@ -331,10 +349,11 @@ export default function UsersPage() {
 }
 
 function UserDialog({ user, onClose, onSave }) {
+  const { t } = useT();
   const isEditing = Boolean(user);
   const isPending = user?.accountStatus === "pending";
   const [role, setRole] = useState(user?.role || "client");
-  const [permissions, setPermissions] = useState({ ...defaultPermissions, ...user?.permissions });
+  const [permissions, setPermissions] = useState({ ...defaultPermissionsFor(t), ...user?.permissions });
   const [confirmReject, setConfirmReject] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -390,19 +409,19 @@ function UserDialog({ user, onClose, onSave }) {
 
   return (
     <>
-      <Modal title={isEditing ? "Kelola akun" : "Buat akun baru"} onClose={onClose}>
+      <Modal title={isEditing ? t("u.manageTitle") : t("u.createTitle")} onClose={onClose}>
         <form className="modal-form" onSubmit={submit}>
           {isPending && (
             <div className="notice notice-info">
-              Tinjau data pendaftar, pilih izin customer, lalu setujui atau tolak permohonan.
+              {t("u.pendingNotice")}
             </div>
           )}
           <label>
-            Nama lengkap
+            {t("u.fullName")}
             <input name="name" defaultValue={user?.name || ""} autoComplete="name" required />
           </label>
           <label>
-            {isEditing ? "Email akun (tetap)" : "Email"}
+            {isEditing ? t("u.emailFixed") : t("u.email")}
             <input
               name="email"
               type="email"
@@ -412,24 +431,24 @@ function UserDialog({ user, onClose, onSave }) {
               required
             />
           </label>
-          {isEditing && <p className="user-dialog-note">Email login tidak dapat diubah setelah akun dibuat.</p>}
+          {isEditing && <p className="user-dialog-note">{t("u.emailLocked")}</p>}
           {isPending ? (
             <label>
-              Jenis akun
-              <input value="Customer" readOnly />
+              {t("u.accountType")}
+              <input value={t("u.customer")} readOnly />
             </label>
           ) : (
             <label>
-              Jenis akun
+              {t("u.accountType")}
               <select value={role} onChange={(event) => setRole(event.target.value)}>
-                <option value="client">Customer</option>
-                <option value="admin">Admin WPT</option>
+                <option value="client">{t("u.customer")}</option>
+                <option value="admin">{t("u.adminWpt")}</option>
               </select>
             </label>
           )}
           {role === "client" && (
             <label>
-              Nama perusahaan
+              {t("u.companyName")}
               <input
                 name="company"
                 defaultValue={user?.company || ""}
@@ -440,9 +459,9 @@ function UserDialog({ user, onClose, onSave }) {
           )}
           {role === "client" && (
             <fieldset className="permission-fieldset">
-              <legend>Izin customer</legend>
-              <p>Akses API customer mengikuti pilihan di bawah ini.</p>
-              {permissionOptions.map(({ key, title, description }) => (
+              <legend>{t("u.customerPermissions")}</legend>
+              <p>{t("u.accessHint")}</p>
+              {permissionOptions(t).map(({ key, title, description }) => (
                 <label className="permission-option" key={key}>
                   <input
                     type="checkbox"
@@ -460,7 +479,7 @@ function UserDialog({ user, onClose, onSave }) {
             </fieldset>
           )}
           <label>
-            {isEditing ? "Ganti kata sandi (opsional)" : "Kata sandi sementara"}
+            {isEditing ? t("u.changePassword") : t("u.tempPassword")}
             <input
               name="password"
               type="password"
@@ -468,7 +487,7 @@ function UserDialog({ user, onClose, onSave }) {
               maxLength={128}
               required={!isEditing}
               autoComplete="new-password"
-              placeholder={isEditing ? "Kosongkan jika tidak diubah" : "8-128 karakter"}
+              placeholder={isEditing ? t("u.passwordEmpty") : t("u.passwordLength")}
             />
           </label>
           {error && (
@@ -478,24 +497,24 @@ function UserDialog({ user, onClose, onSave }) {
           )}
           <div className="modal-actions">
             <Button type="button" variant="secondary" onClick={onClose}>
-              Batal
+              {t("u.cancel")}
             </Button>
             {isPending && (
               <Button type="button" variant="reject" onClick={() => setConfirmReject(true)} disabled={busy}>
-                Tolak permohonan
+                {t("u.rejectRequest")}
               </Button>
             )}
             <Button type="submit" disabled={busy}>
-              {busy ? "Menyimpan..." : isPending ? "Setujui & aktifkan" : isEditing ? "Simpan perubahan" : "Buat akun"}
+              {busy ? t("u.saving") : isPending ? t("u.approveActivate") : isEditing ? t("u.saveChanges") : t("u.createAccount")}
             </Button>
           </div>
         </form>
       </Modal>
       {confirmReject && (
         <ConfirmDialog
-          title="Tolak permohonan akun customer?"
-          message={`Permohonan atas nama ${user?.name} (${user?.email}) akan ditandai ditolak dan tidak dapat login ke portal.`}
-          confirmLabel="Ya, tolak permohonan"
+          title={t("u.rejectTitle")}
+          message={`${t("u.rejectMessage", { name: user?.name, email: user?.email })}`}
+          confirmLabel={t("u.rejectConfirm")}
           onConfirm={rejectApplication}
           onClose={() => setConfirmReject(false)}
           busy={busy}

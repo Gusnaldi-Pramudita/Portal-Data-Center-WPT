@@ -30,7 +30,9 @@ const iconPaths = {
   alertOctagon: <><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" /><path d="M12 8v4m0 4h.01" /></>,
   xCircle: <><circle cx="12" cy="12" r="9" /><path d="m15 9-6 6m0-6 6 6" /></>,
   wrench: <><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></>,
-  helpCircle: <><circle cx="12" cy="12" r="9" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01" /></>
+  helpCircle: <><circle cx="12" cy="12" r="9" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  moon: <><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></>
 };
 
 export function Icon({ name, size = 18 }) {
@@ -95,34 +97,95 @@ export function StatCard({ label, value, note, icon, tone = "blue" }) {
   return <article className="stat-card"><span className={`stat-icon tone-${tone}`}><Icon name={icon} size={19} /></span><div className="stat-copy"><strong>{value}</strong><span>{label}</span><small>{note}</small></div></article>;
 }
 
+import { useT } from "../../i18n.jsx";
+
 export function OperationalStatusBadge({ status }) {
+  const { t } = useT();
   const formatted = formatOperationalStatus(status);
+  const labels = {
+    "Menunggu": t("status.pending"),
+    "Dalam proses": t("status.inProgress"),
+    "Selesai": t("status.completed")
+  };
+  const keyLabels = {
+    healthy: t("status.normal"),
+    warning: t("status.warning"),
+    degraded: t("status.degraded"),
+    critical: t("status.critical"),
+    offline: t("status.offline"),
+    maintenance: t("status.maintenance"),
+    unknown: t("status.unknown")
+  };
+  const label = keyLabels[formatted.key] || labels[status] || formatted.label;
   return (
     <span
       className={`status-badge badge-${formatted.tone}`}
       role="status"
-      aria-label={`Status operasional: ${formatted.label}`}
+      aria-label={`${t("status.operational")}: ${label}`}
     >
       <Icon name={formatted.icon} size={13} />
-      <span>{formatted.label}</span>
+      <span>{label}</span>
     </span>
   );
 }
 
 export function IncidentStatusBadge({ status }) {
+  const { t } = useT();
   const formatted = formatIncidentStatus(status);
+  const labels = {
+    "Menunggu": t("status.pending"),
+    "Dalam proses": t("status.inProgress"),
+    "Selesai": t("status.completed")
+  };
+  const keyLabels = {
+    open: t("status.open"),
+    acknowledged: t("status.acknowledged"),
+    in_progress: t("status.inProgress"),
+    resolved: t("status.completed"),
+    rejected: t("status.rejected"),
+    unknown: t("status.unknown")
+  };
+  const label = keyLabels[formatted.key] || labels[status] || formatted.label;
   return (
     <span
       className={`status-badge badge-${formatted.tone}`}
-      aria-label={`Status insiden: ${formatted.label}`}
+      role="status"
+      aria-label={`${t("status.incident")}: ${label}`}
     >
-      <i aria-hidden="true" />
-      <span>{formatted.label}</span>
+      <Icon name={formatted.icon} size={13} />
+      <span>{label}</span>
     </span>
   );
 }
 
 export function StatusBadge({ value }) {
+  const { t } = useT();
+  const labels = {
+    "Menunggu": t("status.pending"),
+    "Disetujui": t("status.approved"),
+    "Ditolak": t("status.rejected"),
+    "Aktif": t("status.active"),
+    "Tidak aktif": t("status.inactive"),
+    "Tersimpan": t("status.stored"),
+    "Dalam perpindahan": t("status.inTransit"),
+    "Dikirim": t("status.shipped"),
+    "Diterima": t("status.received"),
+    "Selesai": t("status.completed"),
+    "Berhasil": t("status.success"),
+    "Gagal": t("status.failed"),
+    "Diproses": t("status.processing"),
+    "Draf": t("status.draft"),
+    "Diterbitkan": t("status.issued"),
+    "Terbit": t("status.issued"),
+    "Lunas": t("status.paid"),
+    "Jatuh Tempo": t("status.overdue"),
+    "Jatuh tempo": t("status.overdue"),
+    "Sebagian": t("status.partial"),
+    "Dibatalkan": t("status.cancelled"),
+    "Void": t("status.void"),
+    "Terlambat": t("status.overdue"),
+    "Dalam proses": t("status.inProgress")
+  };
   const tone = ["Aktif", "Selesai", "Disetujui", "Lunas", "Terbit"].includes(value)
     ? "green"
     : ["Diterbitkan", "Dalam proses", "Diproses"].includes(value)
@@ -132,7 +195,7 @@ export function StatusBadge({ value }) {
         : ["Draf", "Dibatalkan", "Void"].includes(value)
           ? "slate"
           : "amber";
-  return <span className={`status-badge badge-${tone}`}><i />{value}</span>;
+  return <span className={`status-badge badge-${tone}`}><i />{labels[value] || value}</span>;
 }
 
 export function EmptyState({ title = "Belum ada data.", description = "", icon = "grid", action = null }) {

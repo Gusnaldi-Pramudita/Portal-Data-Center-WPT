@@ -13,11 +13,16 @@ import {
   TableSkeleton
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
-function useOptionalResource(path) {
+function useOptionalResource(path, enabled = true) {
   const [state, setState] = useState({ data: null, loading: true, error: "" });
 
   useEffect(() => {
+    if (!enabled) {
+      setState({ data: null, loading: false, error: "" });
+      return undefined;
+    }
     let active = true;
     api(path)
       .then((result) => {
@@ -29,7 +34,7 @@ function useOptionalResource(path) {
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [path, enabled]);
 
   return state;
 }
@@ -40,7 +45,26 @@ export default function DashboardPage() {
   const cabinets = useOptionalResource("/api/internal/cabinets");
   const arrivals = useOptionalResource("/api/internal/arrivals");
   const legacyInvoices = useOptionalResource("/api/internal/invoices");
-  const billingSummary = useOptionalResource("/api/internal/billing/summary");
+  const billingStatus = useOptionalResource("/api/internal/billing/status");
+  const billingSummary = useOptionalResource("/api/internal/billing/summary", Boolean(billingStatus.data?.configured));
+  const { t, language } = useT();
+
+  const directionLabel = (value) => {
+    if (value === "Masuk") return t("dashboard.directionIn");
+    if (value === "Keluar") return t("dashboard.directionOut");
+    return value;
+  };
+
+  const translateActivity = (activity) => {
+    if (language !== "en") return activity;
+    const actions = { "Pengguna masuk": "User sign-in" };
+    const details = { "Sesi portal dimulai": "Portal session started" };
+    return {
+      ...activity,
+      action: actions[activity.action] || activity.action,
+      detail: details[activity.detail] || activity.detail
+    };
+  };
 
   if (loading) return <DashboardSkeleton />;
   if (error) {
@@ -68,22 +92,22 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeading
-        eyebrow="OVERVIEW / INTERNAL OPERATIONS"
-        title="Ringkasan Operasional Data Center"
-        description="Pantau kapasitas infrastruktur, pergerakan aset, tiket Smart Hands, persetujuan, dan ringkasan billing secara real-time."
+        eyebrow={t("dashboard.pageEyebrow")}
+        title={t("dashboard.pageTitle")}
+        description={t("dashboard.pageDescription")}
         action={
           <div className="dashboard-quick-actions">
             <Link className="button button-secondary" to="/admin/inventory">
               <Icon name="server" size={15} />
-              <span>Inventaris</span>
+              <span>{t("dashboard.quickInventory")}</span>
             </Link>
             <Link className="button button-secondary" to="/admin/tickets">
               <Icon name="ticket" size={15} />
-              <span>Smart Hands</span>
+              <span>{t("dashboard.quickTickets")}</span>
             </Link>
             <Link className="button button-primary" to="/admin/billing">
               <Icon name="invoice" size={15} />
-              <span>Billing Laravel</span>
+              <span>{t("dashboard.quickBilling")}</span>
             </Link>
           </div>
         }
@@ -91,59 +115,59 @@ export default function DashboardPage() {
 
       <div className="stats-grid">
         <StatCard
-          label="Perangkat tersimpan"
+          label={t("dashboard.inventory")}
           value={data.stats.inventory}
-          note="Aset aktif di Data Center"
+          note={t("dashboard.inventoryNote")}
           icon="server"
           tone="blue"
         />
         <StatCard
-          label="Rak kabinet"
+          label={t("dashboard.cabinets")}
           value={data.stats.cabinets}
-          note="Kabinet operasional terdaftar"
+          note={t("dashboard.cabinetsNote")}
           icon="rack"
           tone="slate"
         />
         <StatCard
-          label="Tiket aktif"
+          label={t("dashboard.activeTickets")}
           value={data.stats.activeTickets}
-          note="Menunggu tindak lanjut tim"
+          note={t("dashboard.ticketsNote")}
           icon="ticket"
           tone="amber"
         />
         <StatCard
-          label="Pemakaian kapasitas"
+          label={t("dashboard.rackUsage")}
           value={`${data.stats.rackUsage}%`}
-          note="Akumulasi unit U terpakai"
+          note={t("dashboard.rackUsageNote")}
           icon="activity"
           tone="green"
         />
       </div>
 
-      <section className="dashboard-attention-bar" aria-label="Item memerlukan perhatian">
+      <section className="dashboard-attention-bar" aria-label={t("dashboard.attentionLabel")}>
         <Link className="attention-chip" to="/admin/approvals">
           <span className="attention-dot tone-amber-dot" aria-hidden="true" />
           <span>
-            <strong>{approvals.loading ? "…" : pendingApprovals.length}</strong> Approval menunggu
+            <strong>{approvals.loading ? "…" : pendingApprovals.length}</strong> {t("dashboard.approvalWaiting")}
           </span>
         </Link>
         <Link className="attention-chip" to="/admin/arrivals">
           <span className="attention-dot tone-blue-dot" aria-hidden="true" />
           <span>
-            <strong>{arrivals.loading ? "…" : pendingArrivals.length}</strong> Kedatangan DC menunggu
+            <strong>{arrivals.loading ? "…" : pendingArrivals.length}</strong> {t("dashboard.arrivalsWaiting")}
           </span>
         </Link>
         <Link className="attention-chip" to="/admin/tickets">
           <span className="attention-dot tone-amber-dot" aria-hidden="true" />
           <span>
-            <strong>{data.stats.activeTickets}</strong> Tiket Smart Hands aktif
+            <strong>{data.stats.activeTickets}</strong> {t("dashboard.ticketsActive")}
           </span>
         </Link>
         <Link className="attention-chip" to="/admin/invoices">
           <span className="attention-dot tone-green-dot" aria-hidden="true" />
           <span>
-            <strong>{legacyInvoices.loading ? "…" : legacyUnpaid.length}</strong> Invoice portal terbuka (
-            {formatMoney(legacyUnpaidTotal)})
+            <strong>{legacyInvoices.loading ? "…" : legacyUnpaid.length}</strong> {t("dashboard.invoicesOpen")}{" "}
+            ({formatMoney(legacyUnpaidTotal)})
           </span>
         </Link>
       </section>
@@ -152,11 +176,11 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">INFRASTRUKTUR & KAPASITAS</span>
-              <h2>Utilisasi rak kabinet</h2>
+              <span className="panel-kicker">{t("dashboard.rackKicker")}</span>
+              <h2>{t("dashboard.rackTitle")}</h2>
             </div>
             <Link className="text-link" to="/admin/cabinets">
-              Kelola kabinet →
+              {t("dashboard.manageCabinets")} →
             </Link>
           </div>
           {cabinets.loading ? (
@@ -176,7 +200,7 @@ export default function DashboardPage() {
                         {cab.usedU}/{cab.totalU}U ({pct}%)
                       </span>
                     </div>
-                    <div className="rack-units" aria-label={`Kapasitas ${cab.name} ${pct}%`}>
+                    <div className="rack-units" aria-label={`${t("dashboard.capacityLabel")} ${cab.name} ${pct}%`}>
                       <span className={`rack-fill ${fillClass}`} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
@@ -184,18 +208,18 @@ export default function DashboardPage() {
               })}
             </div>
           ) : (
-            <EmptyState title="Belum ada data rak kabinet." icon="rack" />
+            <EmptyState title={t("dashboard.emptyCabinets")} icon="rack" />
           )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">KEUANGAN & LANGGANAN</span>
-              <h2>Ringkasan billing</h2>
+              <span className="panel-kicker">{t("dashboard.financeKicker")}</span>
+              <h2>{t("dashboard.billingTitle")}</h2>
             </div>
             <Link className="text-link" to="/admin/billing">
-              Buka Billing Laravel →
+              {t("dashboard.openBilling")} →
             </Link>
           </div>
           <div className="billing-overview-body">
@@ -204,34 +228,32 @@ export default function DashboardPage() {
             ) : billingData ? (
               <div className="billing-kpi-mini-grid">
                 <div className="billing-mini-card">
-                  <span>Pelanggan aktif</span>
+                  <span>{t("dashboard.billingCustomers")}</span>
                   <strong>{billingData.active_customers ?? 0}</strong>
                 </div>
                 <div className="billing-mini-card">
-                  <span>Langganan aktif</span>
+                  <span>{t("dashboard.billingSubscriptions")}</span>
                   <strong>{billingData.active_subscriptions ?? 0}</strong>
                 </div>
                 <div className="billing-mini-card">
-                  <span>Total piutang</span>
+                  <span>{t("dashboard.billingOutstanding")}</span>
                   <strong>{formatMoney(billingData.outstanding_idr ?? 0)}</strong>
                 </div>
                 <div className="billing-mini-card">
-                  <span>Total terbayar</span>
+                  <span>{t("dashboard.billingPaid")}</span>
                   <strong>{formatMoney(billingData.total_paid_idr ?? 0)}</strong>
                 </div>
               </div>
             ) : (
               <div className="billing-fallback-stack">
-                <InlineNotice>
-                  Layanan Billing Laravel belum terhubung pada environment ini. Menampilkan ringkasan invoice portal aktif:
-                </InlineNotice>
+                <InlineNotice>{t("dashboard.billingFallback")}</InlineNotice>
                 <div className="billing-kpi-mini-grid">
                   <div className="billing-mini-card">
-                    <span>Invoice terbuka</span>
+                    <span>{t("dashboard.invoiceOpen")}</span>
                     <strong>{legacyUnpaid.length}</strong>
                   </div>
                   <div className="billing-mini-card">
-                    <span>Nilai terbuka</span>
+                    <span>{t("dashboard.invoiceOpenValue")}</span>
                     <strong>{formatMoney(legacyUnpaidTotal)}</strong>
                   </div>
                 </div>
@@ -243,11 +265,11 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">ASET & LOGISTIK</span>
-              <h2>Pergerakan terbaru</h2>
+              <span className="panel-kicker">{t("dashboard.assetKicker")}</span>
+              <h2>{t("dashboard.recentMovements")}</h2>
             </div>
             <Link className="text-link" to="/admin/inventory">
-              Buka inventaris →
+              {t("dashboard.openInventory")} →
             </Link>
           </div>
           {data.recentItems.length ? (
@@ -255,10 +277,10 @@ export default function DashboardPage() {
               <table>
                 <thead>
                   <tr>
-                    <th>PERANGKAT</th>
-                    <th>ARAH</th>
-                    <th>LOKASI</th>
-                    <th>STATUS</th>
+                    <th>{t("dashboard.deviceHeader")}</th>
+                    <th>{t("dashboard.directionHeader")}</th>
+                    <th>{t("dashboard.locationHeader")}</th>
+                    <th>{t("dashboard.statusHeader")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -268,7 +290,7 @@ export default function DashboardPage() {
                         <strong>{item.name}</strong>
                         <small className="cell-sub">{item.serial}</small>
                       </td>
-                      <td>{item.direction}</td>
+                      <td>{directionLabel(item.direction)}</td>
                       <td>{item.location}</td>
                       <td>
                         <StatusBadge value={item.status} />
@@ -279,18 +301,18 @@ export default function DashboardPage() {
               </table>
             </div>
           ) : (
-            <EmptyState title="Belum ada aktivitas inventaris." icon="server" />
+            <EmptyState title={t("dashboard.emptyMovements")} icon="server" />
           )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">SMART HANDS</span>
-              <h2>Tiket terbaru</h2>
+              <span className="panel-kicker">{t("dashboard.smartHandsKicker")}</span>
+              <h2>{t("dashboard.recentTickets")}</h2>
             </div>
             <Link className="text-link" to="/admin/tickets">
-              Semua tiket →
+              {t("dashboard.allTickets")} →
             </Link>
           </div>
           {data.recentTickets.length ? (
@@ -309,18 +331,18 @@ export default function DashboardPage() {
               ))}
             </div>
           ) : (
-            <EmptyState title="Belum ada tiket Smart Hands." icon="ticket" />
+            <EmptyState title={t("dashboard.emptyTickets")} icon="ticket" />
           )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">AUDIT & KEAMANAN</span>
-              <h2>Aktivitas terbaru</h2>
+              <span className="panel-kicker">{t("dashboard.auditKicker")}</span>
+              <h2>{t("dashboard.recentActivity")}</h2>
             </div>
             <Link className="text-link" to="/admin/activity">
-              Log aktivitas →
+              {t("dashboard.activityLog")} →
             </Link>
           </div>
           {data.activity.length ? (
@@ -329,26 +351,26 @@ export default function DashboardPage() {
                 <div className="activity-row" key={activity.id}>
                   <span className="activity-marker" />
                   <div>
-                    <strong>{activity.action}</strong>
-                    <small>{activity.detail}</small>
+                    <strong>{translateActivity(activity).action}</strong>
+                    <small>{translateActivity(activity).detail}</small>
                   </div>
                   <time>{formatDate(activity.createdAt, true)}</time>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState title="Belum ada aktivitas audit." icon="activity" />
+            <EmptyState title={t("dashboard.emptyActivity")} icon="activity" />
           )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">KEBUTUHAN REVIEW</span>
-              <h2>Approval menunggu</h2>
+              <span className="panel-kicker">{t("dashboard.reviewKicker")}</span>
+              <h2>{t("dashboard.pendingApprovals")}</h2>
             </div>
             <Link className="text-link" to="/admin/approvals">
-              Tinjau →
+              {t("dashboard.review")} →
             </Link>
           </div>
           {approvals.loading ? (
@@ -373,7 +395,7 @@ export default function DashboardPage() {
               ))}
             </div>
           ) : (
-            <EmptyState title="Tidak ada approval yang menunggu." icon="approval" />
+            <EmptyState title={t("dashboard.emptyApprovals")} icon="approval" />
           )}
         </section>
       </div>

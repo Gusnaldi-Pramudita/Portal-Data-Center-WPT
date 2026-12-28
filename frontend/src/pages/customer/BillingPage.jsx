@@ -13,8 +13,10 @@ import {
   TableSkeleton
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
 export default function BillingPage() {
+  const { t } = useT();
   const { data, loading, error, reload } = useResource("/api/customer/invoices");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("Semua");
@@ -41,20 +43,26 @@ export default function BillingPage() {
     });
   }, [allInvoices, query, statusFilter]);
 
+  const statusFilters = [
+    { value: "Semua", label: t("custBilling.filterAll") },
+    { value: "Belum dibayar", label: t("custBilling.filterUnpaid") },
+    { value: "Lunas", label: t("custBilling.filterPaid") }
+  ];
+
   const columns = [
-    { key: "id", label: "NO. INVOICE" },
-    { key: "description", label: "LAYANAN & DESKRIPSI" },
-    { key: "issuedAt", label: "DITERBITKAN", render: (row) => formatDate(row.issuedAt) },
-    { key: "dueDate", label: "JATUH TEMPO", render: (row) => formatDate(row.dueDate) },
-    { key: "amount", label: "TOTAL", render: (row) => <strong>{formatMoney(row.amount)}</strong> },
-    { key: "status", label: "STATUS", render: (row) => <StatusBadge value={row.status} /> },
+    { key: "id", label: t("custBilling.noInvoice") },
+    { key: "description", label: t("custBilling.service") },
+    { key: "issuedAt", label: t("custBilling.issued"), render: (row) => formatDate(row.issuedAt) },
+    { key: "dueDate", label: t("custBilling.due"), render: (row) => formatDate(row.dueDate) },
+    { key: "amount", label: t("custBilling.total"), render: (row) => <strong>{formatMoney(row.amount)}</strong> },
+    { key: "status", label: t("custBilling.status"), render: (row) => <StatusBadge value={row.status} /> },
     {
       key: "actions",
-      label: "DOKUMEN & AKSI",
+      label: t("custBilling.docs"),
       render: (row) => (
         <div className="button-row">
           <Button type="button" variant="secondary" onClick={() => setDetailInvoice(row)}>
-            Detail
+            {t("custBilling.detail")}
           </Button>
           <a
             className="download-link"
@@ -62,7 +70,7 @@ export default function BillingPage() {
             target="_blank"
             rel="noreferrer"
           >
-            PDF ↓
+            {t("custBilling.pdf")} ↓
           </a>
         </div>
       )
@@ -72,31 +80,31 @@ export default function BillingPage() {
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / BILLING"
-        title="Invoice & tagihan"
-        description="Tinjau rincian tagihan layanan Data Center perusahaan Anda, tanggal jatuh tempo, status pembayaran, dan unduh dokumen PDF resmi."
+        eyebrow={t("custBilling.pageEyebrow")}
+        title={t("custBilling.pageTitle")}
+        description={t("custBilling.pageDescription")}
       />
 
       {!loading && !error && (
         <div className="stats-grid">
           <StatCard
-            label="Tagihan terbuka"
+            label={t("custBilling.statOpen")}
             value={formatMoney(totalOutstanding)}
-            note={`${unpaidInvoices.length} invoice belum lunas`}
+            note={t("custBilling.statOpenNote", { count: unpaidInvoices.length })}
             icon="alert"
             tone="amber"
           />
           <StatCard
-            label="Total terbayar"
+            label={t("custBilling.statPaid")}
             value={formatMoney(totalPaid)}
-            note={`${paidInvoices.length} invoice telah lunas`}
+            note={t("custBilling.statPaidNote", { count: paidInvoices.length })}
             icon="check"
             tone="green"
           />
           <StatCard
-            label="Total invoice"
+            label={t("custBilling.statTotal")}
             value={allInvoices.length}
-            note="Seluruh riwayat tagihan perusahaan"
+            note={t("custBilling.statTotalNote")}
             icon="invoice"
             tone="blue"
           />
@@ -104,51 +112,49 @@ export default function BillingPage() {
       )}
 
       <div style={{ marginBottom: "16px" }}>
-        <InlineNotice>
-          Dokumen PDF invoice dilindungi otorisasi akun perusahaan Anda. Hubungi tim WPT apabila memerlukan pembaruan data penagihan.
-        </InlineNotice>
+        <InlineNotice>{t("custBilling.notice")}</InlineNotice>
       </div>
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Riwayat invoice</h2>
+            <h2>{t("custBilling.listTitle")}</h2>
             <p>
-              Menampilkan {filteredInvoices.length} dari {allInvoices.length} invoice perusahaan Anda.
+              {t("custBilling.listSummary", { filtered: filteredInvoices.length, total: allInvoices.length })}
             </p>
           </div>
           <div className="toolbar-controls">
-            <div className="filter-buttons" role="group" aria-label="Filter status invoice">
-              {["Semua", "Belum dibayar", "Lunas"].map((value) => (
+            <div className="filter-buttons" role="group" aria-label={t("custBilling.filterStatus")}>
+              {statusFilters.map((value) => (
                 <button
-                  key={value}
+                  key={value.value}
                   type="button"
-                  className={statusFilter === value ? "filter-active" : ""}
-                  onClick={() => setStatusFilter(value)}
+                  className={statusFilter === value.value ? "filter-active" : ""}
+                  onClick={() => setStatusFilter(value.value)}
                 >
-                  {value}
+                  {value.label}
                 </button>
               ))}
             </div>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari nomor invoice atau layanan..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("custBilling.searchPlaceholder")} />
           </div>
         </div>
 
         {error ? (
-          <ErrorState title="Gagal memuat daftar invoice" message={error} onRetry={reload} />
+          <ErrorState title={t("custBilling.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={4} columns={columns.length} />
         ) : (
           <DataTable
             columns={columns}
             rows={filteredInvoices}
-            empty="Belum ada invoice. Invoice layanan akan muncul di sini setelah diterbitkan WPT."
+            empty={t("custBilling.empty")}
           />
         )}
       </section>
 
       {detailInvoice && (
-        <Modal title={`Detail Invoice — ${detailInvoice.id}`} onClose={() => setDetailInvoice(null)}>
+        <Modal title={t("custBilling.modalTitle", { id: detailInvoice.id })} onClose={() => setDetailInvoice(null)}>
           <div className="detail-stack">
             <div className="detail-header-row">
               <div>
@@ -159,31 +165,31 @@ export default function BillingPage() {
             </div>
             <dl className="detail-kv-grid">
               <div>
-                <dt>Tanggal Diterbitkan</dt>
+                <dt>{t("custBilling.issuedLabel")}</dt>
                 <dd>{formatDate(detailInvoice.issuedAt)}</dd>
               </div>
               <div>
-                <dt>Jatuh Tempo</dt>
+                <dt>{t("custBilling.dueLabel")}</dt>
                 <dd>{formatDate(detailInvoice.dueDate)}</dd>
               </div>
               <div>
-                <dt>Status Pembayaran</dt>
+                <dt>{t("custBilling.statusLabel")}</dt>
                 <dd>{detailInvoice.status}</dd>
               </div>
               <div>
-                <dt>Total Tagihan</dt>
+                <dt>{t("custBilling.totalLabel")}</dt>
                 <dd>{formatMoney(detailInvoice.amount)}</dd>
               </div>
             </dl>
             <div className="financial-summary-box">
               <div className="financial-total-row">
-                <span>Total Tagihan</span>
+                <span>{t("custBilling.financialTotal")}</span>
                 <strong>{formatMoney(detailInvoice.amount)}</strong>
               </div>
             </div>
             <div className="modal-actions">
               <Button type="button" variant="secondary" onClick={() => setDetailInvoice(null)}>
-                Tutup
+                {t("custBilling.close")}
               </Button>
               <a
                 className="button button-primary"
@@ -191,7 +197,7 @@ export default function BillingPage() {
                 target="_blank"
                 rel="noreferrer"
               >
-                Unduh PDF Resmi ↓
+                {t("custBilling.downloadPdf")} ↓
               </a>
             </div>
           </div>

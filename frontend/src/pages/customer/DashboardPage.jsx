@@ -11,9 +11,11 @@ import {
 } from "../../components/ui/index.jsx";
 import { useAuth } from "../../auth.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
 export default function CustomerDashboardPage() {
   const { user } = useAuth();
+  const { t } = useT();
   const { data, loading, error, reload } = useResource("/api/customer/dashboard");
 
   if (loading) return <DashboardSkeleton />;
@@ -35,21 +37,21 @@ export default function CustomerDashboardPage() {
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / OVERVIEW"
-        title={`Selamat datang, ${user.name.split(" ")[0]}`}
-        description="Ringkasan layanan Data Center yang diizinkan untuk akun perusahaan Anda."
+        eyebrow={t("customerDashboard.pageEyebrow")}
+        title={t("customerDashboard.welcome", { name: user.name.split(" ")[0] })}
+        description={t("customerDashboard.pageDescription")}
         action={
           <div className="dashboard-quick-actions">
             {permissions.requestSmartHands && (
               <Link className="button button-primary" to="/portal/tickets">
                 <Icon name="ticket" size={15} />
-                <span>Request Smart Hands</span>
+                <span>{t("customerDashboard.quickRequest")}</span>
               </Link>
             )}
             {permissions.invoices && (
               <Link className="button button-secondary" to="/portal/billing">
                 <Icon name="invoice" size={15} />
-                <span>Invoice & Tagihan</span>
+                <span>{t("customerDashboard.quickInvoices")}</span>
               </Link>
             )}
           </div>
@@ -59,16 +61,16 @@ export default function CustomerDashboardPage() {
       {statCount > 0 && (
         <div className="stats-grid customer-stats" style={{ "--customer-stat-count": statCount }}>
           {permissions.servers && (
-            <StatCard label="Server terdaftar" value={data.stats.servers} note="Layanan aktif" icon="server" tone="blue" />
+            <StatCard label={t("customerDashboard.servers")} value={data.stats.servers} note={t("customerDashboard.serversNote")} icon="server" tone="blue" />
           )}
           {permissions.tickets && (
-            <StatCard label="Tiket aktif" value={data.stats.activeTickets} note="Sedang ditangani WPT" icon="ticket" tone="amber" />
+            <StatCard label={t("customerDashboard.tickets")} value={data.stats.activeTickets} note={t("customerDashboard.ticketsNote")} icon="ticket" tone="amber" />
           )}
           {permissions.invoices && (
-            <StatCard label="Tagihan terbuka" value={data.stats.unpaidInvoices} note="Perlu ditindaklanjuti" icon="invoice" tone="slate" />
+            <StatCard label={t("customerDashboard.invoices")} value={data.stats.unpaidInvoices} note={t("customerDashboard.invoicesNote")} icon="invoice" tone="slate" />
           )}
           {permissions.arrivalRequests && (
-            <StatCard label="Kedatangan menunggu" value={data.stats.arrivalRequests} note="Permintaan kunjungan" icon="users" tone="green" />
+            <StatCard label={t("customerDashboard.arrivals")} value={data.stats.arrivalRequests} note={t("customerDashboard.arrivalsNote")} icon="users" tone="green" />
           )}
         </div>
       )}
@@ -78,11 +80,11 @@ export default function CustomerDashboardPage() {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <span className="panel-kicker">INFRASTRUKTUR SAYA</span>
-                <h2>Server terdaftar</h2>
+                <span className="panel-kicker">{t("customerDashboard.infrastructureKicker")}</span>
+                <h2>{t("customerDashboard.serversTitle")}</h2>
               </div>
               <Link className="text-link" to="/portal/servers">
-                Semua server →
+                {t("customerDashboard.allServers")} →
               </Link>
             </div>
             {data.servers.length ? (
@@ -112,11 +114,11 @@ export default function CustomerDashboardPage() {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <span className="panel-kicker">SMART HANDS</span>
-                <h2>Riwayat tiket</h2>
+                <span className="panel-kicker">{t("customerDashboard.smartHandsKicker")}</span>
+                <h2>{t("customerDashboard.ticketHistory")}</h2>
               </div>
               <Link className="text-link" to="/portal/tickets">
-                Semua tiket →
+                {t("customerDashboard.allTickets")} →
               </Link>
             </div>
             {data.tickets.length ? (
@@ -135,7 +137,7 @@ export default function CustomerDashboardPage() {
                 ))}
               </div>
             ) : (
-              <EmptyState title="Belum ada tiket layanan." icon="ticket" />
+              <EmptyState title={t("customerDashboard.emptyTickets")} icon="ticket" />
             )}
           </section>
         )}
@@ -144,11 +146,11 @@ export default function CustomerDashboardPage() {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <span className="panel-kicker">BILLING</span>
-                <h2>Invoice terbaru</h2>
+                <span className="panel-kicker">{t("customerDashboard.billingKicker")}</span>
+                <h2>{t("customerDashboard.recentInvoices")}</h2>
               </div>
               <Link className="text-link" to="/portal/billing">
-                Buka tagihan →
+                {t("customerDashboard.openBilling")} →
               </Link>
             </div>
             {data.invoices.length ? (
@@ -159,7 +161,7 @@ export default function CustomerDashboardPage() {
                     <div className="list-row-copy">
                       <strong>{invoice.id}</strong>
                       <small>
-                        {invoice.description} · jatuh tempo {formatDate(invoice.dueDate)}
+                        {invoice.description} · {t("customerDashboard.dueLabel")} {formatDate(invoice.dueDate)}
                       </small>
                     </div>
                     <div className="list-row-end">
@@ -170,7 +172,7 @@ export default function CustomerDashboardPage() {
                 ))}
               </div>
             ) : (
-              <EmptyState title="Belum ada invoice yang diterbitkan." icon="invoice" />
+              <EmptyState title={t("customerDashboard.emptyInvoices")} icon="invoice" />
             )}
           </section>
         )}
@@ -179,11 +181,11 @@ export default function CustomerDashboardPage() {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <span className="panel-kicker">AKSES DATA CENTER</span>
-                <h2>Permintaan kedatangan</h2>
+                <span className="panel-kicker">{t("customerDashboard.accessKicker")}</span>
+                <h2>{t("customerDashboard.arrivalRequests")}</h2>
               </div>
               <Link className="text-link" to="/portal/arrivals">
-                Kelola kedatangan →
+                {t("customerDashboard.manageArrivals")} →
               </Link>
             </div>
             {data.arrivals.length ? (
@@ -202,38 +204,38 @@ export default function CustomerDashboardPage() {
                 ))}
               </div>
             ) : (
-              <EmptyState title="Belum ada permintaan kedatangan." icon="users" />
+              <EmptyState title={t("customerDashboard.emptyArrivals")} icon="users" />
             )}
           </section>
         )}
 
         {permissions.requestSmartHands && (
           <section className="panel customer-help-panel">
-            <span className="panel-kicker">BUTUH BANTUAN OPERASIONAL?</span>
-            <h2>Tim WPT siap membantu.</h2>
-            <p>Buat request Smart Hands untuk tindakan operasional pada server Anda.</p>
+            <span className="panel-kicker">{t("customerDashboard.helpKicker")}</span>
+            <h2>{t("customerDashboard.helpTitle")}</h2>
+            <p>{t("customerDashboard.helpText")}</p>
             <Link className="button button-primary" to="/portal/tickets">
-              Buat permintaan
+              {t("customerDashboard.createRequest")}
             </Link>
           </section>
         )}
 
         {permissions.manageStaff && (
           <section className="panel customer-help-panel">
-            <span className="panel-kicker">AKUN PERUSAHAAN</span>
-            <h2>Atur akses staff Anda.</h2>
-            <p>Tambahkan akun kolega dengan akses yang dibatasi sesuai kebutuhan.</p>
+            <span className="panel-kicker">{t("customerDashboard.staffKicker")}</span>
+            <h2>{t("customerDashboard.staffTitle")}</h2>
+            <p>{t("customerDashboard.staffText")}</p>
             <Link className="button button-secondary" to="/portal/staff">
-              Kelola akun staff
+              {t("customerDashboard.manageStaffLink")}
             </Link>
           </section>
         )}
 
         {statCount === 0 && !permissions.requestSmartHands && !permissions.manageStaff && (
           <section className="panel customer-help-panel">
-            <span className="panel-kicker">AKSES CUSTOMER</span>
-            <h2>Belum ada modul yang diaktifkan.</h2>
-            <p>Hubungi administrator WPT untuk mengatur akses akun Anda.</p>
+            <span className="panel-kicker">{t("customerDashboard.noModulesKicker")}</span>
+            <h2>{t("customerDashboard.noModulesTitle")}</h2>
+            <p>{t("customerDashboard.noModulesText")}</p>
           </section>
         )}
       </div>

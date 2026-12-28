@@ -1,4 +1,4 @@
-const { requestBillingApi, fetchBillingPdf } = require("../services/billingProxyService");
+const { requestBillingApi, fetchBillingPdf, isBillingConfigured } = require("../services/billingProxyService");
 
 function buildQuery(query = {}) {
   const params = new URLSearchParams();
@@ -14,6 +14,10 @@ function buildQuery(query = {}) {
 async function forward(req, res, method, path, body = undefined) {
   const result = await requestBillingApi(req.session.user, method, path, body);
   return res.status(result.status).json(result.data);
+}
+
+async function status(req, res) {
+  res.json({ configured: isBillingConfigured() });
 }
 
 async function summary(req, res) {
@@ -94,6 +98,7 @@ async function downloadInvoicePdf(req, res) {
 }
 
 module.exports = {
+  status,
   summary,
   listCustomers,
   createCustomer,

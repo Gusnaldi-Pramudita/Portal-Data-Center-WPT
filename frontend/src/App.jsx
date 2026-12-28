@@ -11,6 +11,7 @@ import InternalTickets from "./pages/internal/TicketsPage.jsx";
 import ApprovalsPage from "./pages/internal/ApprovalsPage.jsx";
 import InvoicesPage from "./pages/internal/InvoicesPage.jsx";
 import BillingMvpPage from "./pages/internal/BillingMvpPage.jsx";
+import AdminBillingPage from "./pages/internal/BillingPage.jsx";
 import ActivityPage from "./pages/internal/ActivityPage.jsx";
 import UsersPage from "./pages/internal/UsersPage.jsx";
 import EmailSettingsPage from "./pages/internal/EmailSettingsPage.jsx";
@@ -65,7 +66,7 @@ function AppRoutes() {
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="arrivals" element={<ArrivalsPage />} />
         <Route path="invoices" element={<InvoicesPage />} />
-        <Route path="billing" element={<BillingMvpPage />} />
+        <Route path="billing" element={<AdminBillingPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings/email" element={<EmailSettingsPage />} />

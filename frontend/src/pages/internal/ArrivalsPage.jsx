@@ -13,6 +13,7 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 import { formatWibTimestamp } from "../../utils/operationalStatus.js";
 
 export default function ArrivalsPage() {
@@ -21,6 +22,7 @@ export default function ArrivalsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const { Toast, show } = useToast();
+  const { t } = useT();
 
   const allArrivals = data || [];
   const waitingCount = useMemo(() => allArrivals.filter((a) => a.status === "Menunggu").length, [allArrivals]);
@@ -44,14 +46,14 @@ export default function ArrivalsPage() {
       body: { status, reviewNote }
     });
     setReviewTarget(null);
-    show(result.notification?.message || `Permintaan kedatangan ${status.toLowerCase()}.`);
+    show(result.notification?.message || t("arrivals.updated", { status: status.toLowerCase() }));
     await reload();
   }
 
   const columns = [
     {
       key: "id",
-      label: "REFERENSI",
+      label: t("arrivals.refHeader"),
       render: (row) => (
         <div>
           <strong>{row.id}</strong>
@@ -61,7 +63,7 @@ export default function ArrivalsPage() {
     },
     {
       key: "visitorName",
-      label: "PENGUNJUNG",
+      label: t("arrivals.visitorHeader"),
       render: (row) => (
         <div>
           <strong>{row.visitorName}</strong>
@@ -70,33 +72,33 @@ export default function ArrivalsPage() {
             {row.visitorEmail} · {row.visitorPhone}
           </small>
           {row.companionNames?.length > 0 && (
-            <small className="cell-sub">Pengunjung lain: {row.companionNames.join(", ")}</small>
+            <small className="cell-sub">{t("arrivals.companions", { names: row.companionNames.join(", ") })}</small>
           )}
-          <small className="cell-sub">Diminta oleh {row.requesterName}</small>
+          <small className="cell-sub">{t("arrivals.requestedBy", { name: row.requesterName })}</small>
         </div>
       )
     },
     {
       key: "visitAt",
-      label: "JADWAL (WIB)",
+      label: t("arrivals.visitHeader"),
       render: (row) => (
         <div>
           {formatWibTimestamp(row.visitAt)}
           <small className="cell-sub">
-            {row.durationHours} jam · {row.visitorCount} orang
+            {t("arrivals.visitDetail", { hours: row.durationHours, count: row.visitorCount })}
           </small>
         </div>
       )
     },
     {
       key: "purpose",
-      label: "TUJUAN & LOKASI",
+      label: t("arrivals.purposeHeader"),
       render: (row) => (
         <div>
           <strong>{row.purpose}</strong>
           <small className="cell-sub">{row.location}</small>
           <small className="cell-sub">
-            {row.equipment || "Tanpa alat khusus"}
+            {row.equipment || t("arrivals.noEquipment")}
             {row.notes ? ` · ${row.notes}` : ""}
           </small>
         </div>
@@ -104,18 +106,18 @@ export default function ArrivalsPage() {
     },
     {
       key: "status",
-      label: "STATUS",
+      label: t("arrivals.statusHeader"),
       render: (row) => (
         <div>
           <IncidentStatusBadge status={row.status} />
           {row.reviewNote && <small className="cell-sub">{row.reviewNote}</small>}
-          {row.reviewer && <small className="cell-sub">Review: {row.reviewer}</small>}
+          {row.reviewer && <small className="cell-sub">{t("arrivals.reviewedBy", { name: row.reviewer })}</small>}
         </div>
       )
     },
     {
       key: "actions",
-      label: "TINDAKAN",
+      label: t("arrivals.actionHeader"),
       render: (row) =>
         row.status === "Menunggu" ? (
           <div className="button-row">
@@ -124,19 +126,19 @@ export default function ArrivalsPage() {
               className="button button-approve"
               onClick={() => setReviewTarget({ arrival: row, status: "Disetujui" })}
             >
-              Setujui
+              {t("arrivals.approve")}
             </button>
             <button
               type="button"
               className="button button-reject"
               onClick={() => setReviewTarget({ arrival: row, status: "Ditolak" })}
             >
-              Tolak
+              {t("arrivals.reject")}
             </button>
           </div>
         ) : row.status === "Disetujui" ? (
           <Button variant="secondary" onClick={() => setReviewTarget({ arrival: row, status: "Selesai" })}>
-            Tandai selesai
+            {t("arrivals.markDone")}
           </Button>
         ) : (
           "—"
@@ -147,49 +149,49 @@ export default function ArrivalsPage() {
   return (
     <>
       <PageHeading
-        eyebrow="INTERNAL / ACCESS CONTROL"
-        title="Kedatangan Data Center"
-        description="Tinjau jadwal kunjungan customer, kebutuhan akses fisik, dan status persetujuan."
+        eyebrow={t("arrivals.pageEyebrow")}
+        title={t("arrivals.pageTitle")}
+        description={t("arrivals.pageDescription")}
       />
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total kunjungan" value={allArrivals.length} note="Permintaan kunjungan tercatat" icon="users" tone="blue" />
-          <StatCard label="Menunggu review" value={waitingCount} note="Memerlukan persetujuan" icon="alert" tone="amber" />
-          <StatCard label="Disetujui" value={approvedCount} note="Kunjungan aktif / terjadwal" icon="check" tone="green" />
+          <StatCard label={t("arrivals.statTotal")} value={allArrivals.length} note={t("arrivals.statTotalNote")} icon="users" tone="blue" />
+          <StatCard label={t("arrivals.statWaiting")} value={waitingCount} note={t("arrivals.statWaitingNote")} icon="alert" tone="amber" />
+          <StatCard label={t("arrivals.statApproved")} value={approvedCount} note={t("arrivals.statApprovedNote")} icon="check" tone="green" />
         </div>
       )}
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Permintaan kunjungan</h2>
+            <h2>{t("arrivals.listTitle")}</h2>
             <p>
-              Menampilkan {filteredArrivals.length} dari {allArrivals.length} permintaan kedatangan.
+              {t("arrivals.listSummary", { filtered: filteredArrivals.length, total: allArrivals.length })}
             </p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter status kedatangan"
+              aria-label={t("arrivals.filterStatus")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="all">Semua status</option>
-              <option value="Menunggu">Menunggu</option>
-              <option value="Disetujui">Disetujui</option>
-              <option value="Ditolak">Ditolak</option>
-              <option value="Selesai">Selesai</option>
+              <option value="all">{t("arrivals.allStatus")}</option>
+              <option value="Menunggu">{t("arrivals.statusWaiting")}</option>
+              <option value="Disetujui">{t("arrivals.statusApproved")}</option>
+              <option value="Ditolak">{t("arrivals.statusRejected")}</option>
+              <option value="Selesai">{t("arrivals.statusDone")}</option>
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari pengunjung, customer, lokasi..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("arrivals.searchPlaceholder")} />
           </div>
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat permintaan kedatangan" message={error} onRetry={reload} />
+          <ErrorState title={t("arrivals.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={5} columns={6} />
         ) : (
-          <DataTable columns={columns} rows={filteredArrivals} empty="Belum ada permintaan kedatangan customer." />
+          <DataTable columns={columns} rows={filteredArrivals} empty={t("arrivals.empty")} />
         )}
       </section>
 
@@ -202,6 +204,7 @@ export default function ArrivalsPage() {
 function ArrivalReviewDialog({ target, onClose, onSubmit }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { t } = useT();
 
   async function submit(event) {
     event.preventDefault();
@@ -218,7 +221,7 @@ function ArrivalReviewDialog({ target, onClose, onSubmit }) {
   }
 
   return (
-    <Modal title={`Permintaan ${target.status.toLowerCase()}`} onClose={onClose}>
+    <Modal title={t("arrivals.dialogTitle", { status: target.status.toLowerCase() })} onClose={onClose}>
       <form className="modal-form" onSubmit={submit}>
         <p className="arrival-review-summary">
           <strong>{target.arrival.visitorName}</strong> · {target.arrival.customerName}
@@ -226,12 +229,12 @@ function ArrivalReviewDialog({ target, onClose, onSubmit }) {
           {formatWibTimestamp(target.arrival.visitAt)} · {target.arrival.location}
         </p>
         <label>
-          Catatan untuk customer (opsional)
+          {t("arrivals.reviewLabel")}
           <textarea
             name="reviewNote"
             rows={3}
             maxLength={500}
-            placeholder="Syarat akses atau informasi tambahan untuk kunjungan."
+            placeholder={t("arrivals.reviewPlaceholder")}
           />
         </label>
         {error && (
@@ -241,10 +244,10 @@ function ArrivalReviewDialog({ target, onClose, onSubmit }) {
         )}
         <div className="modal-actions">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Batal
+            {t("arrivals.cancel")}
           </Button>
           <Button type="submit" variant={target.status === "Ditolak" ? "reject" : "primary"} disabled={busy}>
-            {busy ? "Menyimpan..." : "Konfirmasi"}
+            {busy ? t("arrivals.saving") : t("arrivals.confirm")}
           </Button>
         </div>
       </form>

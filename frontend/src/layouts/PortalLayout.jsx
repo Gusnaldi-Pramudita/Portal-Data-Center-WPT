@@ -2,39 +2,42 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { Breadcrumbs, Icon, useToast } from "../components/ui/index.jsx";
+import ThemeToggle from "../components/ThemeToggle.jsx";
+import LanguageToggle from "../components/LanguageToggle.jsx";
 import PageTransition from "../components/animations/PageTransition.jsx";
 import { useAuth } from "../auth.jsx";
+import { useT } from "../i18n.jsx";
 import wptLogo from "../assets/wpt-logo.png";
 
 const internalNav = [
-  { to: "/admin", label: "Ringkasan", icon: "grid", end: true },
-  { section: "OPERASIONAL" },
-  { to: "/admin/inventory", label: "Inventaris", icon: "server" },
-  { to: "/admin/cabinets", label: "Rak kabinet", icon: "rack" },
-  { to: "/admin/tickets", label: "Smart Hands", icon: "ticket" },
-  { to: "/admin/approvals", label: "Persetujuan", icon: "approval" },
-  { to: "/admin/arrivals", label: "Kedatangan", icon: "users" },
-  { section: "KEUANGAN & AKSES" },
-  { to: "/admin/billing", label: "Billing Laravel", icon: "invoice" },
-  { to: "/admin/invoices", label: "Invoice", icon: "invoice" },
-  { to: "/admin/activity", label: "Audit aktivitas", icon: "activity" },
-  { to: "/admin/users", label: "Pengguna & akses", icon: "users", adminOnly: true },
-  { section: "KONFIGURASI" },
-  { to: "/admin/settings/email", label: "Konfigurasi email", icon: "settings", adminOnly: true },
-  { to: "/admin/profile", label: "Profil & akun", icon: "users" }
+  { to: "/admin", labelKey: "nav.overview", icon: "grid", end: true },
+  { sectionKey: "nav.operations" },
+  { to: "/admin/inventory", labelKey: "nav.inventory", icon: "server" },
+  { to: "/admin/cabinets", labelKey: "nav.cabinets", icon: "rack" },
+  { to: "/admin/tickets", labelKey: "nav.tickets", icon: "ticket" },
+  { to: "/admin/approvals", labelKey: "nav.approvals", icon: "approval" },
+  { to: "/admin/arrivals", labelKey: "nav.arrivals", icon: "users" },
+  { sectionKey: "nav.finance" },
+  { to: "/admin/billing", labelKey: "nav.billing", icon: "invoice" },
+  { to: "/admin/invoices", labelKey: "nav.invoices", icon: "invoice" },
+  { to: "/admin/activity", labelKey: "nav.activity", icon: "activity" },
+  { to: "/admin/users", labelKey: "nav.users", icon: "users", adminOnly: true },
+  { sectionKey: "nav.configuration" },
+  { to: "/admin/settings/email", labelKey: "nav.settingsEmail", icon: "settings", adminOnly: true },
+  { to: "/admin/profile", labelKey: "nav.profile", icon: "users" }
 ];
 
 const customerNav = [
-  { to: "/portal", label: "Ringkasan", icon: "grid", end: true },
-  { section: "LAYANAN SAYA" },
-  { to: "/portal/servers", label: "Server saya", icon: "server", permission: "servers" },
-  { to: "/portal/inventory", label: "Pergerakan barang", icon: "activity", permission: "requestInventory" },
-  { to: "/portal/tickets", label: "Smart Hands", icon: "ticket", anyPermission: ["tickets", "requestSmartHands"] },
-  { to: "/portal/billing", label: "Invoice & tagihan", icon: "invoice", permission: "invoices" },
-  { to: "/portal/arrivals", label: "Kedatangan DC", icon: "users", permission: "arrivalRequests" },
-  { to: "/portal/staff", label: "Akun staff", icon: "users", permission: "manageStaff" },
-  { section: "AKUN SAYA" },
-  { to: "/portal/profile", label: "Profil & akun", icon: "settings" }
+  { to: "/portal", labelKey: "nav.overview", icon: "grid", end: true },
+  { sectionKey: "nav.myServices" },
+  { to: "/portal/servers", labelKey: "nav.servers", icon: "server", permission: "servers" },
+  { to: "/portal/inventory", labelKey: "nav.inventoryMovements", icon: "activity", permission: "requestInventory" },
+  { to: "/portal/tickets", labelKey: "nav.smartHands", icon: "ticket", anyPermission: ["tickets", "requestSmartHands"] },
+  { to: "/portal/billing", labelKey: "nav.invoicesBilling", icon: "invoice", permission: "invoices" },
+  { to: "/portal/arrivals", labelKey: "nav.arrivalsDc", icon: "users", permission: "arrivalRequests" },
+  { to: "/portal/staff", labelKey: "nav.staff", icon: "users", permission: "manageStaff" },
+  { sectionKey: "nav.myAccount" },
+  { to: "/portal/profile", labelKey: "nav.profile", icon: "settings" }
 ];
 
 export default function PortalLayout({ audience }) {
@@ -51,19 +54,26 @@ export default function PortalLayout({ audience }) {
     }
   });
   const { Toast, show } = useToast();
+  const { t, language } = useT();
   const isInternal = audience === "internal";
 
   const links = useMemo(
     () =>
-      (isInternal ? internalNav : customerNav).filter((item) => {
-        if (item.adminOnly && user.role !== "admin") return false;
-        if (item.permission && user.permissions?.[item.permission] !== true) return false;
-        if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) {
-          return false;
-        }
-        return true;
-      }),
-    [isInternal, user]
+      (isInternal ? internalNav : customerNav)
+        .filter((item) => {
+          if (item.adminOnly && user.role !== "admin") return false;
+          if (item.permission && user.permissions?.[item.permission] !== true) return false;
+          if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) {
+            return false;
+          }
+          return true;
+        })
+        .map((item) =>
+          item.sectionKey
+            ? { ...item, label: t(item.sectionKey) }
+            : { ...item, label: t(item.labelKey) }
+        ),
+    [isInternal, user, t]
   );
 
   const activeRoute = useMemo(() => {
@@ -113,17 +123,17 @@ export default function PortalLayout({ audience }) {
     }
   }
 
-  const portalName = isInternal ? "Portal Internal" : "Portal Customer";
+  const portalName = isInternal ? t("layout.portalInternal") : t("layout.portalCustomer");
   const breadcrumbItems = [
-    { label: "WPT Data Center" },
+    { label: t("breadcrumb.home") },
     { label: portalName },
-    ...(activeRoute && activeRoute.label !== "Ringkasan" ? [{ label: activeRoute.label }] : [])
+    ...(activeRoute && activeRoute.to !== (isInternal ? "/admin" : "/portal") ? [{ label: activeRoute.label }] : [])
   ];
 
   return (
     <div className={`portal-shell ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "is-mobile-open" : ""}`}>
       <a className="skip-link" href="#main-content">
-        Lewati ke konten utama
+        {t("skip.main")}
       </a>
 
       {mobileOpen && (
@@ -134,9 +144,9 @@ export default function PortalLayout({ audience }) {
         />
       )}
 
-      <aside className="sidebar" aria-label="Navigasi utama">
+      <aside className="sidebar" aria-label={t("sidebar.navigation")}>
         <div className="sidebar-header">
-          <NavLink className="brand" to={isInternal ? "/admin" : "/portal"} title="WPTech Data Center">
+          <NavLink className="brand" to={isInternal ? "/admin" : "/portal"} title={t("brand.home")}>
             <img className="brand-logo" src={wptLogo} alt="WPT Tech" />
             <span className="brand-copy">
               <strong>DATA CENTER</strong>
@@ -147,8 +157,8 @@ export default function PortalLayout({ audience }) {
             type="button"
             className="sidebar-toggle"
             onClick={toggleCollapse}
-            aria-label={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
-            title={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            aria-label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+            title={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
           >
             <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
           </button>
@@ -156,13 +166,15 @@ export default function PortalLayout({ audience }) {
             type="button"
             className="sidebar-close"
             onClick={() => setMobileOpen(false)}
-            aria-label="Tutup menu navigasi"
+            aria-label={t("sidebar.close")}
           >
             <Icon name="close" size={18} />
           </button>
         </div>
 
-        <div className="portal-label">{isInternal ? "INTERNAL OPERATIONS" : "CUSTOMER PORTAL"}</div>
+        <div className="portal-label">
+          {isInternal ? t("sidebar.internalOperations") : t("sidebar.customerPortal")}
+        </div>
 
         <nav className="side-nav">
           {links.map((item) =>
@@ -187,19 +199,25 @@ export default function PortalLayout({ audience }) {
 
         <div className="sidebar-bottom">
           <div className="connection-status">
-            <i aria-hidden="true" /> <span>Portal aktif</span>
+            <i aria-hidden="true" /> <span>{t("sidebar.portalActive")}</span>
           </div>
           <NavLink
             className="profile-button"
             to={isInternal ? "/admin/profile" : "/portal/profile"}
-            title="Profil & Keamanan Akun"
+            title={t("profile.title")}
           >
             <span className="avatar" aria-hidden="true">
               {user.name?.slice(0, 1).toUpperCase()}
             </span>
             <span className="profile-copy">
               <strong>{user.name}</strong>
-              <small>{isInternal ? "Administrator WPT" : user.accountType === "staff" ? "Staff customer" : "Customer admin"}</small>
+              <small>
+                {isInternal
+                  ? t("profile.roleAdmin")
+                  : user.accountType === "staff"
+                    ? t("profile.roleStaff")
+                    : t("profile.roleCustomer")}
+              </small>
             </span>
           </NavLink>
         </div>
@@ -212,7 +230,7 @@ export default function PortalLayout({ audience }) {
               type="button"
               className="mobile-menu-button"
               onClick={() => setMobileOpen(true)}
-              aria-label="Buka menu navigasi"
+              aria-label={t("auth.menuOpen")}
               aria-expanded={mobileOpen}
             >
               <Icon name="menu" size={18} />
@@ -222,24 +240,26 @@ export default function PortalLayout({ audience }) {
 
           <div className="topbar-meta">
             <span className="topbar-status">
-              <i aria-hidden="true" /> PORTAL AKTIF
+              <i aria-hidden="true" /> {t("layout.portalActive")}
             </span>
             <time className="topbar-date">
-              {new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}
+              {new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}
             </time>
             <span className="avatar avatar-small" aria-hidden="true">
               {user.name?.slice(0, 1).toUpperCase()}
             </span>
+            <LanguageToggle />
+            <ThemeToggle />
             <button
               type="button"
               className="logout-button"
               onClick={signOut}
               disabled={signingOut}
-              aria-label="Keluar dari portal"
-              title="Keluar"
+              aria-label={t("auth.logout")}
+              title={t("auth.logout")}
             >
               <Icon name="logout" size={16} />
-              <span className="logout-label">{signingOut ? "Keluar..." : "Keluar"}</span>
+              <span className="logout-label">{signingOut ? t("auth.logoutBusy") : t("auth.logout")}</span>
             </button>
           </div>
         </header>
@@ -253,7 +273,7 @@ export default function PortalLayout({ audience }) {
         <footer className="footer">
           <span>© {new Date().getFullYear()} PT Widjaja Piranti Teknologi</span>
           <span>
-            DATA CENTER PORTAL <b>·</b> {isInternal ? "INTERNAL" : "CUSTOMER"}
+            {t("footer.center")} <b>·</b> {isInternal ? t("footer.internal") : t("footer.customer")}
           </span>
         </footer>
       </main>

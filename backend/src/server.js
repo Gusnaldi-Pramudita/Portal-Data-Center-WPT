@@ -33,7 +33,11 @@ function createApp(sessionStore) {
         objectSrc: ["'none'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
-        styleSrcAttr: ["'unsafe-inline'"]
+        styleSrcAttr: ["'unsafe-inline'"],
+        // Server ini menyajikan HTTP murni (tanpa TLS). Tanpa null, Helmet
+        // mengaktifkan upgrade-insecure-requests dan browser meng-upgrade
+        // JS/CSS ke HTTPS, sehingga halaman tampak putih.
+        "upgrade-insecure-requests": null
       }
     }
   }));

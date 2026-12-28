@@ -15,6 +15,7 @@ import {
 } from "../../components/ui/index.jsx";
 import { useAuth } from "../../auth.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
 export default function InvoicesPage() {
   const { user } = useAuth();
@@ -26,6 +27,7 @@ export default function InvoicesPage() {
   const [pendingStatusChange, setPendingStatusChange] = useState(null);
   const [busyStatus, setBusyStatus] = useState(false);
   const { Toast, show } = useToast();
+  const { t } = useT();
 
   const allInvoices = data || [];
   const unpaidInvoices = useMemo(() => allInvoices.filter((inv) => inv.status !== "Lunas"), [allInvoices]);
@@ -48,13 +50,13 @@ export default function InvoicesPage() {
   const fields = [
     {
       name: "customerEmail",
-      label: "Customer",
+      label: t("invoices.fieldCustomer"),
       type: "select",
       options: customers.map((customer) => ({ value: customer.email, label: `${customer.name} · ${customer.email}` }))
     },
-    { name: "description", label: "Deskripsi layanan", placeholder: "Biaya colocation periode ..." },
-    { name: "amount", label: "Jumlah (IDR)", type: "number", min: 1, step: 1, placeholder: "2500000" },
-    { name: "dueDate", label: "Tanggal jatuh tempo", type: "date" }
+    { name: "description", label: t("invoices.fieldDescription"), placeholder: t("invoices.fieldDescriptionPlaceholder") },
+    { name: "amount", label: t("invoices.fieldAmount"), type: "number", min: 1, step: 1, placeholder: t("invoices.fieldAmountPlaceholder") },
+    { name: "dueDate", label: t("invoices.fieldDueDate"), type: "date" }
   ];
 
   async function create(values) {
@@ -72,7 +74,7 @@ export default function InvoicesPage() {
         method: "PATCH",
         body: { status }
       });
-      show(result.notification?.message || `Status ${invoice.id} diperbarui menjadi ${status}.`);
+      show(result.notification?.message || t("invoices.updated", { id: invoice.id, status }));
       setPendingStatusChange(null);
       await reload();
     } catch (requestError) {
@@ -83,10 +85,10 @@ export default function InvoicesPage() {
   }
 
   const columns = [
-    { key: "id", label: "NO. INVOICE" },
+    { key: "id", label: t("invoices.noInvoice") },
     {
       key: "customerName",
-      label: "CUSTOMER",
+      label: t("invoices.customerHeader"),
       render: (row) => (
         <div>
           <strong>{row.customerName}</strong>
@@ -94,22 +96,22 @@ export default function InvoicesPage() {
         </div>
       )
     },
-    { key: "description", label: "DESKRIPSI" },
-    { key: "amount", label: "NILAI", render: (row) => <strong>{formatMoney(row.amount)}</strong> },
-    { key: "dueDate", label: "JATUH TEMPO", render: (row) => formatDate(row.dueDate) },
+    { key: "description", label: t("invoices.descriptionHeader") },
+    { key: "amount", label: t("invoices.amountHeader"), render: (row) => <strong>{formatMoney(row.amount)}</strong> },
+    { key: "dueDate", label: t("invoices.dueHeader"), render: (row) => formatDate(row.dueDate) },
     {
       key: "status",
-      label: "STATUS",
+      label: t("invoices.statusHeader"),
       render: (row) =>
         user.role === "admin" ? (
           <select
             className="table-select"
-            aria-label={`Status invoice ${row.id}`}
+            aria-label={t("invoices.statusLabel", { id: row.id })}
             value={row.status}
             onChange={(event) => setPendingStatusChange({ invoice: row, status: event.target.value })}
           >
-            <option value="Belum dibayar">Belum dibayar</option>
-            <option value="Lunas">Lunas</option>
+            <option value="Belum dibayar">{t("invoices.unpaid")}</option>
+            <option value="Lunas">{t("invoices.paid")}</option>
           </select>
         ) : (
           <StatusBadge value={row.status} />
@@ -117,7 +119,7 @@ export default function InvoicesPage() {
     },
     {
       key: "pdf",
-      label: "DOKUMEN",
+      label: t("invoices.documentHeader"),
       render: (row) => (
         <a
           className="download-link"
@@ -125,7 +127,7 @@ export default function InvoicesPage() {
           target="_blank"
           rel="noreferrer"
         >
-          Unduh PDF ↓
+          {t("invoices.downloadPdf")} ↓
         </a>
       )
     }
@@ -134,13 +136,13 @@ export default function InvoicesPage() {
   return (
     <>
       <PageHeading
-        eyebrow="INTERNAL / BILLING PORTAL"
-        title="Invoice & keuangan"
-        description="Terbitkan tagihan layanan portal dan pantau status pembayaran pelanggan."
+        eyebrow={t("invoices.pageEyebrow")}
+        title={t("invoices.pageTitle")}
+        description={t("invoices.pageDescription")}
         action={
           user.role === "admin" ? (
             <Button icon="plus" onClick={() => setCreateOpen(true)}>
-              Terbitkan invoice
+              {t("invoices.issueInvoice")}
             </Button>
           ) : null
         }
@@ -148,68 +150,72 @@ export default function InvoicesPage() {
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total invoice" value={allInvoices.length} note="Tercatat di portal" icon="invoice" tone="blue" />
+          <StatCard label={t("invoices.statTotal")} value={allInvoices.length} note={t("invoices.statTotalNote")} icon="invoice" tone="blue" />
           <StatCard
-            label="Belum dibayar"
+            label={t("invoices.statUnpaid")}
             value={formatMoney(unpaidTotal)}
-            note={`${unpaidInvoices.length} invoice menunggu pelunasan`}
+            note={t("invoices.statUnpaidNote", { count: unpaidInvoices.length })}
             icon="alert"
             tone="amber"
           />
           <StatCard
-            label="Total lunas"
+            label={t("invoices.statPaid")}
             value={formatMoney(paidTotal)}
-            note={`${paidInvoices.length} invoice telah lunas`}
+            note={t("invoices.statPaidNote", { count: paidInvoices.length })}
             icon="check"
             tone="green"
           />
         </div>
       )}
 
-      {customersError && <ErrorState title="Gagal memuat daftar customer" message={customersError} />}
+      {customersError && <ErrorState title={t("invoices.customersError")} message={customersError} />}
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Invoice pelanggan</h2>
+            <h2>{t("invoices.listTitle")}</h2>
             <p>
-              Menampilkan {filteredInvoices.length} dari {allInvoices.length} invoice. PDF dibuat otomatis saat diterbitkan.
+              {t("invoices.listSummary", { filtered: filteredInvoices.length, total: allInvoices.length })}
             </p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter status invoice"
+              aria-label={t("invoices.filterStatus")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="all">Semua status</option>
-              <option value="Belum dibayar">Belum dibayar</option>
-              <option value="Lunas">Lunas</option>
+              <option value="all">{t("invoices.allStatus")}</option>
+              <option value="Belum dibayar">{t("invoices.unpaid")}</option>
+              <option value="Lunas">{t("invoices.paid")}</option>
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari invoice, customer, deskripsi..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("invoices.searchPlaceholder")} />
           </div>
         </div>
         {error ? (
-          <ErrorState title="Gagal memuat daftar invoice" message={error} onRetry={reload} />
+          <ErrorState title={t("invoices.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={5} columns={columns.length} />
         ) : (
-          <DataTable columns={columns} rows={filteredInvoices} empty="Belum ada invoice yang sesuai dengan filter." />
+          <DataTable columns={columns} rows={filteredInvoices} empty={t("invoices.empty")} />
         )}
       </section>
 
       <Toast />
 
       {createOpen && (
-        <FormModal title="Terbitkan invoice" fields={fields} onClose={() => setCreateOpen(false)} onSubmit={create} />
+        <FormModal title={t("invoices.createTitle")} fields={fields} onClose={() => setCreateOpen(false)} onSubmit={create} />
       )}
 
       {pendingStatusChange && (
         <ConfirmDialog
-          title="Perbarui status pembayaran?"
-          message={`Ubah status invoice ${pendingStatusChange.invoice.id} (${formatMoney(pendingStatusChange.invoice.amount)}) menjadi "${pendingStatusChange.status}"?`}
-          confirmLabel="Ya, perbarui status"
+          title={t("invoices.confirmTitle")}
+          message={t("invoices.confirmMessage", {
+            id: pendingStatusChange.invoice.id,
+            amount: formatMoney(pendingStatusChange.invoice.amount),
+            status: pendingStatusChange.status
+          })}
+          confirmLabel={t("invoices.confirmConfirm")}
           onConfirm={confirmUpdatePayment}
           onClose={() => setPendingStatusChange(null)}
           busy={busyStatus}

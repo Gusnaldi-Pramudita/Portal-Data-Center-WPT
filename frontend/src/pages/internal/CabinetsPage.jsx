@@ -13,6 +13,7 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
 export default function CabinetsPage() {
   const { data, loading, error, reload } = useResource("/api/internal/cabinets");
@@ -20,6 +21,7 @@ export default function CabinetsPage() {
   const [query, setQuery] = useState("");
   const [roomFilter, setRoomFilter] = useState("all");
   const { Toast, show } = useToast();
+  const { t } = useT();
 
   const cabinets = data || [];
   const rooms = useMemo(
@@ -52,69 +54,69 @@ export default function CabinetsPage() {
     };
     const url = editing ? `/api/internal/cabinets/${encodeURIComponent(editing.id)}` : "/api/internal/cabinets";
     await api(url, { method: editing ? "PATCH" : "POST", body });
-    show(editing ? "Kabinet diperbarui." : "Kabinet baru ditambahkan.");
+    show(t(editing ? "cabinet.updated" : "cabinet.created"));
     setEditing(null);
     await reload();
   }
 
   const fields = [
-    { name: "name", label: "Nama kabinet", placeholder: "A-04", value: editing?.name },
-    { name: "room", label: "Data hall / ruang", placeholder: "Data Hall A", value: editing?.room },
-    { name: "totalU", label: "Kapasitas total (U)", type: "number", min: 1, max: 100, value: editing?.totalU || 42 },
-    { name: "usedU", label: "Unit terpakai", type: "number", min: 0, max: editing?.totalU || 42, value: editing?.usedU || 0 },
-    { name: "power", label: "Daya terpakai", placeholder: "4.2 kW", value: editing?.power === "—" ? "" : editing?.power || "", required: false },
-    { name: "items", label: "Perangkat (pisahkan dengan koma)", value: editing?.items?.join(", ") || "", required: false }
+    { name: "name", label: t("cabinet.name"), placeholder: "A-04", value: editing?.name },
+    { name: "room", label: t("cabinet.room"), placeholder: "Data Hall A", value: editing?.room },
+    { name: "totalU", label: t("cabinet.totalU"), type: "number", min: 1, max: 100, value: editing?.totalU || 42 },
+    { name: "usedU", label: t("cabinet.usedU"), type: "number", min: 0, max: editing?.totalU || 42, value: editing?.usedU || 0 },
+    { name: "power", label: t("cabinet.power"), placeholder: "4.2 kW", value: editing?.power === "—" ? "" : editing?.power || "", required: false },
+    { name: "items", label: t("cabinet.items"), value: editing?.items?.join(", ") || "", required: false }
   ];
 
   return (
     <>
       <PageHeading
-        eyebrow="INTERNAL / INFRASTRUCTURE"
-        title="Rak kabinet & layanan colocation"
-        description="Pantau kapasitas unit rack, alokasi daya, dan perangkat pelanggan per data hall."
+        eyebrow={t("cabinet.pageEyebrow")}
+        title={t("cabinet.pageTitle")}
+        description={t("cabinet.pageDescription")}
         action={
           <Button icon="plus" onClick={() => setEditing({})}>
-            Tambah kabinet
+            {t("cabinet.add")}
           </Button>
         }
       />
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total kabinet" value={cabinets.length} note={`${rooms.length} data hall aktif`} icon="rack" tone="blue" />
-          <StatCard label="Kapasitas total" value={`${totalU} U`} note="Total ruang rack tersedia" icon="grid" tone="slate" />
-          <StatCard label="Unit terpakai" value={`${usedU} U`} note={`${Math.max(0, totalU - usedU)} U masih kosong`} icon="server" tone="amber" />
-          <StatCard label="Utilisasi rata-rata" value={`${avgPercent}%`} note="Akumulasi seluruh kabinet" icon="activity" tone="green" />
+          <StatCard label={t("cabinet.totalCabinet")} value={cabinets.length} note={t("cabinet.totalRooms", { count: rooms.length })} icon="rack" tone="blue" />
+          <StatCard label={t("cabinet.totalCapacity")} value={`${totalU} U`} note={t("cabinet.totalCapacityNote")} icon="grid" tone="slate" />
+          <StatCard label={t("cabinet.usedU")} value={`${usedU} U`} note={t("cabinet.freeU", { free: Math.max(0, totalU - usedU) })} icon="server" tone="amber" />
+          <StatCard label={t("cabinet.avgUsage")} value={`${avgPercent}%`} note={t("cabinet.avgUsageNote")} icon="activity" tone="green" />
         </div>
       )}
 
       <section className="panel" style={{ marginBottom: "16px" }}>
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Daftar rak kabinet</h2>
-            <p>Menampilkan {filteredCabinets.length} dari {cabinets.length} kabinet.</p>
+            <h2>{t("cabinet.listTitle")}</h2>
+            <p>{t("cabinet.listSummary", { filtered: filteredCabinets.length, total: cabinets.length })}</p>
           </div>
           <div className="toolbar-controls">
             <select
               className="table-select"
-              aria-label="Filter data hall"
+              aria-label={t("cabinet.filterLabel")}
               value={roomFilter}
               onChange={(e) => setRoomFilter(e.target.value)}
             >
-              <option value="all">Semua data hall</option>
+              <option value="all">{t("cabinet.allRooms")}</option>
               {rooms.map((room) => (
                 <option key={room} value={room}>
                   {room}
                 </option>
               ))}
             </select>
-            <SearchBox value={query} onChange={setQuery} placeholder="Cari kabinet, hall, perangkat..." />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("cabinet.searchPlaceholder")} />
           </div>
         </div>
       </section>
 
       {error ? (
-        <ErrorState title="Gagal memuat data kabinet" message={error} onRetry={reload} />
+        <ErrorState title={t("cabinet.loadError")} message={error} onRetry={reload} />
       ) : loading ? (
         <CardGridSkeleton count={6} />
       ) : filteredCabinets.length ? (
@@ -131,21 +133,21 @@ export default function CabinetsPage() {
                 </div>
                 <h2>{cabinet.name}</h2>
                 <p>{cabinet.room}</p>
-                <div className="rack-units" aria-label={`${cabinet.usedU} dari ${cabinet.totalU} unit terpakai`}>
+                <div className="rack-units" aria-label={t("cabinet.capacityUsed", { used: cabinet.usedU, total: cabinet.totalU })}>
                   <div
                     className={`rack-fill ${percent >= 85 ? "fill-high" : percent >= 60 ? "fill-mid" : ""}`}
                     style={{ width: `${percent}%` }}
                   />
                 </div>
                 <div className="rack-stats">
-                  <span>Kapasitas terpakai</span>
+                  <span>{t("cabinet.usedLabel")}</span>
                   <strong>
                     {cabinet.usedU} <small>/ {cabinet.totalU} U</small>
                   </strong>
                 </div>
                 <div className="cabinet-details">
-                  <span>{percent}% terisi</span>
-                  <span>{cabinet.power} daya</span>
+                  <span>{t("cabinet.percentFilled", { percent })}</span>
+                  <span>{t("cabinet.powerLabel", { power: cabinet.power })}</span>
                 </div>
                 <div className="tag-list">
                   {(cabinet.items || []).map((item) => (
@@ -153,7 +155,7 @@ export default function CabinetsPage() {
                   ))}
                 </div>
                 <Button variant="secondary" className="cabinet-edit" onClick={() => setEditing(cabinet)}>
-                  Edit kabinet
+                  {t("cabinet.edit")}
                 </Button>
               </article>
             );
@@ -161,14 +163,14 @@ export default function CabinetsPage() {
         </div>
       ) : (
         <section className="panel">
-          <EmptyState title="Tidak ada kabinet yang cocok dengan filter." icon="rack" />
+          <EmptyState title={t("cabinet.empty")} icon="rack" />
         </section>
       )}
 
       <Toast />
       {editing && (
         <FormModal
-          title={editing.id ? "Edit kabinet" : "Tambah kabinet"}
+          title={editing.id ? t("cabinet.editModal") : t("cabinet.addModal")}
           fields={fields}
           onClose={() => setEditing(null)}
           onSubmit={saveCabinet}

@@ -16,6 +16,17 @@ class InvoicePdfService
         $diskName = (string) config('billing.pdf_disk', 'billing_pdfs');
         $disk = Storage::disk($diskName);
 
+        $letterheadLogo = null;
+        $letterheadAddress = null;
+        $logoPath = Storage::disk('local')->path('billing/letterhead/logo.png');
+        $letterheadPath = Storage::disk('local')->path('billing/letterhead/letterhead.png');
+        if (is_file($logoPath)) {
+            $letterheadLogo = 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPath));
+        }
+        if (is_file($letterheadPath)) {
+            $letterheadAddress = 'data:image/png;base64,'.base64_encode((string) file_get_contents($letterheadPath));
+        }
+
         $issuedAt = $invoice->issued_at ?? $invoice->created_at ?? now();
         $relativePath = sprintf(
             '%s/%s/%s.pdf',
@@ -29,6 +40,8 @@ class InvoicePdfService
             'companyName' => config('billing.company_name'),
             'companyAddress' => config('billing.company_address'),
             'bankAccountInfo' => config('billing.bank_account_info'),
+            'letterheadLogo' => $letterheadLogo,
+            'letterheadAddress' => $letterheadAddress,
         ])->setPaper('a4')->output();
 
         $disk->put($relativePath, $pdfBinary, ['visibility' => 'private']);

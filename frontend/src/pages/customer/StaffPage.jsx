@@ -14,18 +14,24 @@ import {
   useToast
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
+import { useT } from "../../i18n.jsx";
 
-const staffPermissions = [
-  { key: "servers", label: "Lihat server" },
-  { key: "requestInventory", label: "Lihat inventaris & request barang" },
-  { key: "tickets", label: "Lihat riwayat Smart Hands" },
-  { key: "requestSmartHands", label: "Ajukan Smart Hands" },
-  { key: "invoices", label: "Lihat invoice" },
-  { key: "arrivalRequests", label: "Ajukan kedatangan" }
+const permissionCatalog = [
+  { key: "servers" },
+  { key: "requestInventory" },
+  { key: "tickets" },
+  { key: "requestSmartHands" },
+  { key: "invoices" },
+  { key: "arrivalRequests" }
 ];
 
 export default function CustomerStaffPage() {
+  const { t } = useT();
   const { user } = useAuth();
+  const staffPermissions = permissionCatalog.map(({ key }) => ({
+    key,
+    label: t(`sp.permission_${key}`)
+  }));
   const { data, loading, error, reload } = useResource("/api/customer/staff", user.permissions?.manageStaff === true);
   const [dialogUser, setDialogUser] = useState(undefined);
   const [query, setQuery] = useState("");
@@ -43,7 +49,7 @@ export default function CustomerStaffPage() {
   const columns = [
     {
       key: "name",
-      label: "STAFF",
+      label: t("sp.staffHeader"),
       render: (staff) => (
         <div>
           <strong>{staff.name}</strong>
@@ -53,19 +59,19 @@ export default function CustomerStaffPage() {
     },
     {
       key: "permissions",
-      label: "AKSES",
+      label: t("sp.accessHeader"),
       render: (staff) => (
         <span className="permission-summary">
-          {staffPermissions.filter(({ key }) => staff.permissions?.[key]).length} modul diizinkan
+          {staffPermissions.filter(({ key }) => staff.permissions?.[key]).length} {t("sp.modulesAllowed")}
         </span>
       )
     },
     {
       key: "actions",
-      label: "AKSI",
+      label: t("sp.actionHeader"),
       render: (staff) => (
         <Button variant="secondary" onClick={() => setDialogUser(staff)}>
-          Kelola akses
+          {t("sp.manageAccess")}
         </Button>
       )
     }
@@ -77,56 +83,54 @@ export default function CustomerStaffPage() {
       : "/api/customer/staff";
     const result = await api(url, { method: values.id ? "PATCH" : "POST", body: values });
     setDialogUser(undefined);
-    show(result.notification?.message || (values.id ? "Akun staff diperbarui." : "Akun staff berhasil dibuat."));
+    show(result.notification?.message || (values.id ? t("sp.updated") : t("sp.created")));
     await reload();
   }
 
   return (
     <>
       <PageHeading
-        eyebrow="CUSTOMER / ACCESS CONTROL"
-        title="Akun staff perusahaan"
-        description="Undang rekan kerja ke portal. Izin staff dibatasi oleh modul yang aktif pada akun customer utama."
+        eyebrow={t("sp.pageEyebrow")}
+        title={t("sp.pageTitle")}
+        description={t("sp.pageDescription")}
         action={
           <Button icon="plus" onClick={() => setDialogUser(null)}>
-            Tambah staff
+            {t("sp.addStaff")}
           </Button>
         }
       />
 
       {!loading && !error && (
         <div className="stats-grid">
-          <StatCard label="Total akun staff" value={staffList.length} note="Terdaftar di perusahaan Anda" icon="users" tone="blue" />
-          <StatCard label="Batas modul" value={`${ownerAllowedCount} modul`} note="Maksimal izin yang dapat didelegasikan" icon="check" tone="green" />
+          <StatCard label={t("sp.statTotal")} value={staffList.length} note={t("sp.statTotalNote")} icon="users" tone="blue" />
+          <StatCard label={t("sp.statLimit")} value={t("sp.moduleCount", { count: ownerAllowedCount })} note={t("sp.statLimitNote")} icon="check" tone="green" />
         </div>
       )}
 
       <div style={{ marginBottom: "16px" }}>
-        <InlineNotice>
-          Akses terisolasi per perusahaan. Staff hanya dapat melihat data perusahaan Anda dan tidak dapat membuat akun staff baru.
-        </InlineNotice>
+        <InlineNotice>{t("sp.notice")}</InlineNotice>
       </div>
 
       <section className="panel">
         <div className="table-toolbar" style={{ flexWrap: "wrap", gap: "12px" }}>
           <div>
-            <h2>Staff perusahaan</h2>
+            <h2>{t("sp.listTitle")}</h2>
             <p>
-              Menampilkan {filteredStaff.length} dari {staffList.length} akun staff terdaftar.
+              {t("sp.listSummary", { filtered: filteredStaff.length, total: staffList.length })}
             </p>
           </div>
-          <SearchBox value={query} onChange={setQuery} placeholder="Cari nama atau email staff..." />
+          <SearchBox value={query} onChange={setQuery} placeholder={t("sp.searchPlaceholder")} />
         </div>
 
         {error ? (
-          <ErrorState title="Gagal memuat daftar staff" message={error} onRetry={reload} />
+          <ErrorState title={t("sp.loadError")} message={error} onRetry={reload} />
         ) : loading ? (
           <TableSkeleton rows={4} columns={3} />
         ) : (
           <DataTable
             columns={columns}
             rows={filteredStaff}
-            empty="Belum ada akun staff yang cocok. Tambahkan akun untuk rekan kerja Anda."
+            empty={t("sp.empty")}
           />
         )}
       </section>
@@ -145,6 +149,7 @@ export default function CustomerStaffPage() {
 }
 
 function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
+  const { t } = useT();
   const isEditing = Boolean(user);
   const [permissions, setPermissions] = useState(() =>
     Object.fromEntries(staffPermissions.map(({ key }) => [key, Boolean(user?.permissions?.[key])]))
@@ -175,14 +180,14 @@ function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
   }
 
   return (
-    <Modal title={isEditing ? "Kelola akun staff" : "Tambah akun staff"} onClose={onClose}>
+    <Modal title={isEditing ? t("sp.manageTitle") : t("sp.createTitle")} onClose={onClose}>
       <form className="modal-form" onSubmit={submit}>
         <label>
-          Nama lengkap
+          {t("sp.fullName")}
           <input name="name" defaultValue={user?.name || ""} autoComplete="name" maxLength={100} required />
         </label>
         <label>
-          Email login
+          {t("sp.loginEmail")}
           <input
             name="email"
             type="email"
@@ -193,11 +198,11 @@ function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
           />
         </label>
         {isEditing && (
-          <p className="user-dialog-note">Email login tidak dapat diubah. Kata sandi dapat direset oleh customer admin.</p>
+          <p className="user-dialog-note">{t("sp.emailLocked")}</p>
         )}
         <fieldset className="permission-fieldset">
-          <legend>Izin akun</legend>
-          <p>Izin tersedia dibatasi oleh modul yang aktif di akun utama Anda.</p>
+          <legend>{t("sp.accountPermissions")}</legend>
+          <p>{t("sp.permissionHint")}</p>
           {staffPermissions.map(({ key, label }) => (
             <label className="permission-option" key={key}>
               <input
@@ -210,13 +215,13 @@ function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
               />
               <span>
                 <strong>{label}</strong>
-                {ownerPermissions[key] !== true && <small>Belum diizinkan untuk akun utama.</small>}
+                {ownerPermissions[key] !== true && <small>{t("sp.notAllowedOwner")}</small>}
               </span>
             </label>
           ))}
         </fieldset>
         <label>
-          {isEditing ? "Reset kata sandi (opsional)" : "Kata sandi sementara"}
+          {isEditing ? t("sp.resetPassword") : t("sp.tempPassword")}
           <input
             name="password"
             type="password"
@@ -224,7 +229,7 @@ function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
             maxLength={128}
             required={!isEditing}
             autoComplete="new-password"
-            placeholder={isEditing ? "Kosongkan jika tidak direset" : "8-128 karakter"}
+            placeholder={isEditing ? t("sp.passwordEmpty") : t("sp.passwordLength")}
           />
         </label>
         {error && (
@@ -234,10 +239,10 @@ function StaffDialog({ user, ownerPermissions, onClose, onSave }) {
         )}
         <div className="modal-actions">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Batal
+            {t("sp.cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? "Menyimpan..." : isEditing ? "Simpan perubahan" : "Buat akun staff"}
+            {busy ? t("sp.saving") : isEditing ? t("sp.saveChanges") : t("sp.createAccount")}
           </Button>
         </div>
       </form>
