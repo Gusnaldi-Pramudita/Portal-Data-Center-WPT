@@ -2489,6 +2489,7 @@ td strong { color: #42566d; font-size: 9px; font-weight: 600; }
   --color-text: #c1cad4;
   --color-text-muted: #8998a8;
   --color-text-subtle: #8291a3;
+  --wpt-slate-50: #111a24;
   --color-primary: #28769f;
   --color-primary-hover: #348bb4;
   --color-primary-soft: #1b2b36;
@@ -2594,4 +2595,95 @@ td strong { color: #42566d; font-size: 9px; font-weight: 600; }
   background: #0a111bd9 !important;
   color: #aab8c8;
   border-bottom-color: #ffffff12;
+}
+
+/* Theme fixes for legacy surfaces that still use hard-coded light colors */
+:root[data-theme="dark"] .summary-bar {
+  background: #111a24;
+  border-color: var(--color-border);
+}
+:root[data-theme="dark"] .summary-bar strong { color: var(--color-ink); }
+:root[data-theme="dark"] .summary-bar span { color: var(--color-text-muted); }
+
+:root[data-theme="dark"] .role-cards article {
+  background: #111a24;
+  border-color: var(--color-border);
+}
+:root[data-theme="dark"] .role-cards strong { color: var(--color-ink); }
+:root[data-theme="dark"] .role-cards p { color: var(--color-text-muted); }
+
+:root[data-theme="dark"] .empty-icon {
+  background: #18202b;
+  color: #8ab4d8;
+}
+:root[data-theme="dark"] .empty-state,
+:root[data-theme="dark"] .loading-state,
+:root[data-theme="dark"] .loading-inline,
+:root[data-theme="dark"] .loading-screen {
+  color: var(--color-text-muted);
+}
+
+:root[data-theme="dark"] .notice {
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+:root[data-theme="dark"] .notice-info {
+  border-color: #2b4560;
+  background: #16222e;
+}
+:root[data-theme="dark"] .notice-error {
+  border-color: #5a3030;
+  background: #2a1a1a;
+  color: #f0b7b3;
+}
+:root[data-theme="dark"] .notice strong { color: var(--color-ink); }
+:root[data-theme="dark"] .notice small { color: var(--color-text-muted); }
+
+:root[data-theme="dark"] .activity-row,
+:root[data-theme="dark"] .audit-row {
+  border-color: var(--color-border);
+}
+:root[data-theme="dark"] .activity-row > div strong,
+:root[data-theme="dark"] .audit-row > div strong {
+  color: var(--color-text);
+}
+:root[data-theme="dark"] .activity-row > div small,
+:root[data-theme="dark"] .activity-row time,
+:root[data-theme="dark"] .audit-row > div small,
+:root[data-theme="dark"] .audit-row time {
+  color: var(--color-text-muted);
+}
+
+:root[data-theme="dark"] .table-toolbar p { color: var(--color-text-muted); }
+
+/* Dark-mode link/badge contrast fixes (later rules were using the primary blue) */
+:root[data-theme="dark"] .text-link,
+:root[data-theme="dark"] .download-link {
+  color: #9ccfff;
+}
+:root[data-theme="dark"] .text-link:hover,
+:root[data-theme="dark"] .download-link:hover {
+  color: #c9e6ff;
+}
+:root[data-theme="dark"] .badge-blue {
+  background: #1b2b36;
+  color: #a8d6ff;
+}
+:root[data-theme="dark"] .permission-summary {
+  background: #1b2b36;
+  color: #a8d6ff;
+}
+:root[data-theme="dark"] b {
+  color: var(--color-text-muted);
+}
+:root[data-theme="dark"] .footer b {
+  color: #8b9aab;
+}
+:root[data-theme="dark"] .toast {
+  border-color: #2f6b4c;
+  background: #183024;
+  color: #b9e6c6;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }

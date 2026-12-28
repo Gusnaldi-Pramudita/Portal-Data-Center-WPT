@@ -39,6 +39,13 @@ Ringkasan perubahan terbaru pada aplikasi dan stack WPT.
 - Build frontend berhasil; PDF invoice dan alur catat pembayaran diuji.
 - Perubahan ini dikommit dan di-push ke branch `main` (`04a2d5c`).
 
+## 6. Perbaikan Tema (terbaru)
+
+- Dark mode kini memakai token surface untuk kartu ringkasan, filter, detail settings, permission summary, dan serah terima legacy yang sebelumnya tetap terang.
+- Link, tombol unduh, badge biru, dan permission summary di dark mode diberi warna kontras yang lebih terang.
+- Toast, scrollbar/native controls, dan `color-scheme` sudah menyesuaikan dark mode.
+- Verifikasi: rute admin/customer dan modal tidak lagi menemukan latar terang atau kontras rendah di mode gelap (desktop).
+
 ## Catatan
 
 - Kredensial dan file `.env` tidak disertakan dalam commit.
