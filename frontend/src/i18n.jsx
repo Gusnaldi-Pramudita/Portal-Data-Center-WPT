@@ -118,7 +118,7 @@ const translations = {
     "auth.hasAccount2": "Sudah memiliki akun?",
 
     "dashboard.title": "Ringkasan Operasional Data Center",
-    "dashboard.description": "Pantau kapasitas infrastruktur, pergerakan aset, tiket Smart Hands, persetujuan, dan ringkasan billing secara real-time.",
+    "dashboard.description": "Pantau kapasitas infrastruktur, pergerakan aset, tiket Smart Hands, persetujuan, dan aktivitas operasional secara real-time.",
     "dashboard.inventory": "Perangkat tersimpan",
     "dashboard.cabinets": "Rak kabinet",
     "dashboard.activeTickets": "Tiket aktif",
@@ -146,7 +146,7 @@ const translations = {
 
     "dashboard.pageEyebrow": "OVERVIEW / OPERASIONAL INTERN",
     "dashboard.pageTitle": "Ringkasan Operasional Data Center",
-    "dashboard.pageDescription": "Pantau kapasitas infrastruktur, pergerakan aset, tiket Smart Hands, persetujuan, dan ringkasan billing secara real-time.",
+    "dashboard.pageDescription": "Pantau kapasitas infrastruktur, pergerakan aset, tiket Smart Hands, persetujuan, dan aktivitas operasional secara real-time.",
     "dashboard.rackUsage": "Pemakaian kapasitas",
     "dashboard.rackUsageNote": "Akumulasi unit U terpakai",
     "dashboard.attentionLabel": "Item memerlukan perhatian",
@@ -1253,7 +1253,7 @@ const translations = {
     "auth.hasAccount2": "Already have an account?",
 
     "dashboard.title": "Data Center Operations Overview",
-    "dashboard.description": "Monitor infrastructure capacity, asset movements, Smart Hands tickets, approvals, and a live billing summary.",
+    "dashboard.description": "Monitor infrastructure capacity, asset movements, Smart Hands tickets, approvals, and operational activity in real time.",
     "dashboard.inventory": "Saved devices",
     "dashboard.cabinets": "Cabinet rows",
     "dashboard.activeTickets": "Active tickets",
@@ -1281,7 +1281,7 @@ const translations = {
 
     "dashboard.pageEyebrow": "OVERVIEW / INTERNAL OPERATIONS",
     "dashboard.pageTitle": "Data Center Operations Overview",
-    "dashboard.pageDescription": "Monitor infrastructure capacity, asset movements, Smart Hands tickets, approvals, and a live billing summary.",
+    "dashboard.pageDescription": "Monitor infrastructure capacity, asset movements, Smart Hands tickets, approvals, and operational activity in real time.",
     "dashboard.rackUsage": "Capacity utilization",
     "dashboard.rackUsageNote": "Total U units in use",
     "dashboard.attentionLabel": "Items needing attention",
