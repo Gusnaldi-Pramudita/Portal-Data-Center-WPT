@@ -45,7 +45,7 @@ export default function DashboardPage() {
   const approvals = useOptionalResource("/api/internal/approvals");
   const cabinets = useOptionalResource("/api/internal/cabinets");
   const arrivals = useOptionalResource("/api/internal/arrivals");
-  const legacyInvoices = useOptionalResource("/api/internal/invoices");
+  const legacyInvoices = useOptionalResource("/api/internal/invoices", BILLING_ENABLED);
   const billingStatus = useOptionalResource("/api/internal/billing/status", BILLING_ENABLED);
   const billingSummary = useOptionalResource("/api/internal/billing/summary", BILLING_ENABLED && Boolean(billingStatus.data?.configured));
   const { t, language } = useT();
@@ -166,13 +166,15 @@ export default function DashboardPage() {
             <strong>{data.stats.activeTickets}</strong> {t("dashboard.ticketsActive")}
           </span>
         </Link>
-        <Link className="attention-chip" to="/admin/invoices">
-          <span className="attention-dot tone-green-dot" aria-hidden="true" />
-          <span>
-            <strong>{legacyInvoices.loading ? "…" : legacyUnpaid.length}</strong> {t("dashboard.invoicesOpen")}{" "}
-            ({formatMoney(legacyUnpaidTotal)})
-          </span>
-        </Link>
+        {BILLING_ENABLED && (
+          <Link className="attention-chip" to="/admin/invoices">
+            <span className="attention-dot tone-green-dot" aria-hidden="true" />
+            <span>
+              <strong>{legacyInvoices.loading ? "…" : legacyUnpaid.length}</strong> {t("dashboard.invoicesOpen")}{" "}
+              ({formatMoney(legacyUnpaidTotal)})
+            </span>
+          </Link>
+        )}
       </section>
 
       <div className="dashboard-columns">

@@ -12,6 +12,7 @@ import {
 import { useAuth } from "../../auth.jsx";
 import { useResource } from "../../hooks.js";
 import { useT } from "../../i18n.jsx";
+import { BILLING_ENABLED } from "../../config.js";
 
 export default function CustomerDashboardPage() {
   const { user } = useAuth();
@@ -30,7 +31,7 @@ export default function CustomerDashboardPage() {
   }
 
   const permissions = data.permissions;
-  const statCount = [permissions.servers, permissions.tickets, permissions.invoices, permissions.arrivalRequests].filter(
+  const statCount = [permissions.servers, permissions.tickets, BILLING_ENABLED && permissions.invoices, permissions.arrivalRequests].filter(
     Boolean
   ).length;
 
@@ -48,7 +49,7 @@ export default function CustomerDashboardPage() {
                 <span>{t("customerDashboard.quickRequest")}</span>
               </Link>
             )}
-            {permissions.invoices && (
+            {BILLING_ENABLED && permissions.invoices && (
               <Link className="button button-secondary" to="/portal/billing">
                 <Icon name="invoice" size={15} />
                 <span>{t("customerDashboard.quickInvoices")}</span>
@@ -66,7 +67,7 @@ export default function CustomerDashboardPage() {
           {permissions.tickets && (
             <StatCard label={t("customerDashboard.tickets")} value={data.stats.activeTickets} note={t("customerDashboard.ticketsNote")} icon="ticket" tone="amber" />
           )}
-          {permissions.invoices && (
+          {BILLING_ENABLED && permissions.invoices && (
             <StatCard label={t("customerDashboard.invoices")} value={data.stats.unpaidInvoices} note={t("customerDashboard.invoicesNote")} icon="invoice" tone="slate" />
           )}
           {permissions.arrivalRequests && (
@@ -142,7 +143,7 @@ export default function CustomerDashboardPage() {
           </section>
         )}
 
-        {permissions.invoices && (
+        {BILLING_ENABLED && permissions.invoices && (
           <section className="panel">
             <div className="panel-heading">
               <div>

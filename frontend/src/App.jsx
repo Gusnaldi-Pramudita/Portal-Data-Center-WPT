@@ -66,7 +66,7 @@ function AppRoutes() {
         <Route path="tickets" element={<InternalTickets />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="arrivals" element={<ArrivalsPage />} />
-        <Route path="invoices" element={<InvoicesPage />} />
+        <Route path="invoices" element={BILLING_ENABLED ? <InvoicesPage /> : <Navigate to="/admin" replace />} />
         <Route path="billing" element={BILLING_ENABLED ? <AdminBillingPage /> : <Navigate to="/admin" replace />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="users" element={<UsersPage />} />
@@ -82,7 +82,7 @@ function AppRoutes() {
         <Route element={<CustomerPermissionGuard permission="servers" />}><Route path="servers" element={<ServersPage />} /></Route>
         <Route element={<CustomerPermissionGuard permission="requestInventory" />}><Route path="inventory" element={<CustomerInventoryPage />} /></Route>
         <Route element={<CustomerPermissionGuard anyOf={["tickets", "requestSmartHands"]} />}><Route path="tickets" element={<CustomerTickets />} /></Route>
-        <Route element={<CustomerPermissionGuard permission="invoices" />}><Route path="billing" element={<BillingPage />} /></Route>
+        <Route element={<CustomerPermissionGuard permission="invoices" />}><Route path="billing" element={BILLING_ENABLED ? <BillingPage /> : <Navigate to="/portal" replace />} /></Route>
         <Route path="profile" element={<AccountProfilePage />} />
       </Route>
     </Route>

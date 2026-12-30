@@ -46,12 +46,13 @@ Ringkasan perubahan terbaru pada aplikasi dan stack WPT.
 - Toast, scrollbar/native controls, dan `color-scheme` sudah menyesuaikan dark mode.
 - Verifikasi: rute admin/customer dan modal tidak lagi menemukan latar terang atau kontras rendah di mode gelap (desktop).
 
-## 7. Menu Laravel Billing Dinonaktifkan (terbaru)
+## 7. Menu Billing/Invoice Dinonaktifkan (terbaru)
 
 - Flag `BILLING_ENABLED` di `src/config.js` diset `false`.
-- Menu admin **Billing Laravel**, quick action, dan ringkasan billing di dashboard admin tidak ditampilkan.
-- Akses langsung `/admin/billing` diarahkan ke `/admin`.
-- Menu invoice internal/customer dan halaman `/admin/invoices` tetap ada; flag dapat diubah ke `true` bila billing Laravel perlu diaktifkan kembali.
+- Menu admin **Billing Laravel**, **Invoice**, section **KEUANGAN & AKSES**, quick action, ringkasan billing, dan notifikasi invoice di dashboard admin tidak ditampilkan.
+- Menu customer **Invoice & tagihan**, quick invoice, statistik invoice, dan panel invoice terakhir tidak ditampilkan.
+- Akses langsung `/admin/billing`, `/admin/invoices`, dan `/portal/billing` diarahkan ke `/admin` atau `/portal`.
+- Flag dapat diubah ke `true` bila menu/halaman billing/invoice perlu diaktifkan kembali.
 
 ## Catatan
 

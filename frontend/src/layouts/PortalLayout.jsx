@@ -58,26 +58,35 @@ export default function PortalLayout({ audience }) {
   const { t, language } = useT();
   const isInternal = audience === "internal";
 
-  const links = useMemo(
-    () =>
-      (isInternal
-        ? (BILLING_ENABLED ? internalNav : internalNav.filter((item) => item.to !== "/admin/billing"))
-        : customerNav)
-        .filter((item) => {
-          if (item.adminOnly && user.role !== "admin") return false;
-          if (item.permission && user.permissions?.[item.permission] !== true) return false;
-          if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) {
-            return false;
-          }
-          return true;
-        })
-        .map((item) =>
-          item.sectionKey
-            ? { ...item, label: t(item.sectionKey) }
-            : { ...item, label: t(item.labelKey) }
-        ),
-    [isInternal, user, t]
-  );
+  const links = useMemo(() => {
+    const baseNav = isInternal
+      ? (BILLING_ENABLED
+          ? internalNav
+          : internalNav.filter(
+              (item) =>
+                item.to !== "/admin/billing" &&
+                item.to !== "/admin/invoices" &&
+                item.sectionKey !== "nav.finance"
+            ))
+      : BILLING_ENABLED
+        ? customerNav
+        : customerNav.filter((item) => item.to !== "/portal/billing");
+
+    return baseNav
+      .filter((item) => {
+        if (item.adminOnly && user.role !== "admin") return false;
+        if (item.permission && user.permissions?.[item.permission] !== true) return false;
+        if (item.anyPermission && !item.anyPermission.some((permission) => user.permissions?.[permission] === true)) {
+          return false;
+        }
+        return true;
+      })
+      .map((item) =>
+        item.sectionKey
+          ? { ...item, label: t(item.sectionKey) }
+          : { ...item, label: t(item.labelKey) }
+      );
+  }, [isInternal, user, t]);
 
   const activeRoute = useMemo(() => {
     const candidates = links.filter((item) => !item.section && item.to);
