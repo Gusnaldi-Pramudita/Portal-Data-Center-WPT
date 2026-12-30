@@ -26,6 +26,7 @@ import CustomerArrivalsPage from "./pages/customer/ArrivalsPage.jsx";
 import ArrivalsPage from "./pages/internal/ArrivalsPage.jsx";
 import MaintenancePage from "./pages/MaintenancePage.jsx";
 import { LoadingScreen } from "./components/ui/index.jsx";
+import { BILLING_ENABLED } from "./config.js";
 
 function PortalGuard({ audience }) {
   const { user, ready } = useAuth();
@@ -66,7 +67,7 @@ function AppRoutes() {
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="arrivals" element={<ArrivalsPage />} />
         <Route path="invoices" element={<InvoicesPage />} />
-        <Route path="billing" element={<AdminBillingPage />} />
+        <Route path="billing" element={BILLING_ENABLED ? <AdminBillingPage /> : <Navigate to="/admin" replace />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings/email" element={<EmailSettingsPage />} />

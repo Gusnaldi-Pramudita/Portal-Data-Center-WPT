@@ -14,6 +14,7 @@ import {
 } from "../../components/ui/index.jsx";
 import { useResource } from "../../hooks.js";
 import { useT } from "../../i18n.jsx";
+import { BILLING_ENABLED } from "../../config.js";
 
 function useOptionalResource(path, enabled = true) {
   const [state, setState] = useState({ data: null, loading: true, error: "" });
@@ -45,8 +46,8 @@ export default function DashboardPage() {
   const cabinets = useOptionalResource("/api/internal/cabinets");
   const arrivals = useOptionalResource("/api/internal/arrivals");
   const legacyInvoices = useOptionalResource("/api/internal/invoices");
-  const billingStatus = useOptionalResource("/api/internal/billing/status");
-  const billingSummary = useOptionalResource("/api/internal/billing/summary", Boolean(billingStatus.data?.configured));
+  const billingStatus = useOptionalResource("/api/internal/billing/status", BILLING_ENABLED);
+  const billingSummary = useOptionalResource("/api/internal/billing/summary", BILLING_ENABLED && Boolean(billingStatus.data?.configured));
   const { t, language } = useT();
 
   const directionLabel = (value) => {
@@ -105,10 +106,12 @@ export default function DashboardPage() {
               <Icon name="ticket" size={15} />
               <span>{t("dashboard.quickTickets")}</span>
             </Link>
-            <Link className="button button-primary" to="/admin/billing">
-              <Icon name="invoice" size={15} />
-              <span>{t("dashboard.quickBilling")}</span>
-            </Link>
+            {BILLING_ENABLED && (
+              <Link className="button button-primary" to="/admin/billing">
+                <Icon name="invoice" size={15} />
+                <span>{t("dashboard.quickBilling")}</span>
+              </Link>
+            )}
           </div>
         }
       />
@@ -212,6 +215,7 @@ export default function DashboardPage() {
           )}
         </section>
 
+        {BILLING_ENABLED && (
         <section className="panel">
           <div className="panel-heading">
             <div>
@@ -261,6 +265,7 @@ export default function DashboardPage() {
             )}
           </div>
         </section>
+        )}
 
         <section className="panel">
           <div className="panel-heading">

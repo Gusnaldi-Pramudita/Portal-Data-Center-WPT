@@ -7,6 +7,7 @@ import LanguageToggle from "../components/LanguageToggle.jsx";
 import PageTransition from "../components/animations/PageTransition.jsx";
 import { useAuth } from "../auth.jsx";
 import { useT } from "../i18n.jsx";
+import { BILLING_ENABLED } from "../config.js";
 import wptLogo from "../assets/wpt-logo.png";
 
 const internalNav = [
@@ -59,7 +60,9 @@ export default function PortalLayout({ audience }) {
 
   const links = useMemo(
     () =>
-      (isInternal ? internalNav : customerNav)
+      (isInternal
+        ? (BILLING_ENABLED ? internalNav : internalNav.filter((item) => item.to !== "/admin/billing"))
+        : customerNav)
         .filter((item) => {
           if (item.adminOnly && user.role !== "admin") return false;
           if (item.permission && user.permissions?.[item.permission] !== true) return false;
